@@ -9,6 +9,7 @@ import Home from "@/pages/Home";
 import Escanear from "@/pages/Escanear";
 import NotaDetalhe from "@/pages/NotaDetalhe";
 import Resumo from "@/pages/Resumo";
+import Itens from "@/pages/Itens";
 import "./index.css";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 0, refetchOnWindowFocus: false } } });
@@ -20,6 +21,7 @@ createRoot(document.getElementById("root")).render(
         <Routes>
           <Route element={<Layout />}>
             <Route path="/" element={<Home />} />
+            <Route path="/itens" element={<Itens />} />
             <Route path="/resumo" element={<Resumo />} />
             <Route path="/escanear" element={<Escanear />} />
             <Route path="/notas/:notaId" element={<NotaDetalhe />} />

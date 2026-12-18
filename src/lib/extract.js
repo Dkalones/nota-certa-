@@ -10,7 +10,39 @@ import { cnpjValido, detectaCategoria, interpretarTexto, qualidade, tituloCase }
 // ---------------------------------------------------------------------------
 
 // ---------- imagem ----------
-const carregaBitmap = (file) => createImageBitmap(file, { imageOrientation: "from-image" });
+// Carrega a foto de forma compatível com iPhone/Safari e Android: tenta createImageBitmap (com e sem opção,
+// pois Safari antigo rejeita o objeto de opções) e cai para <img>, que respeita a orientação EXIF.
+// Devolve um canvas limitado a 2800 px: fotos de 12-48 MP estouram a memória/limite de canvas do iOS.
+async function carregaBitmap(file) {
+  let fonte = null;
+  let liberar = () => {};
+  try {
+    fonte = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    try {
+      fonte = await createImageBitmap(file);
+    } catch {
+      const url = URL.createObjectURL(file);
+      liberar = () => URL.revokeObjectURL(url);
+      fonte = await new Promise((ok, falha) => {
+        const img = new Image();
+        img.onload = () => ok(img);
+        img.onerror = () => falha(new Error("Não foi possível abrir a imagem (formato não suportado)."));
+        img.src = url;
+      });
+    }
+  }
+  const w = fonte.naturalWidth || fonte.width;
+  const h = fonte.naturalHeight || fonte.height;
+  const k = Math.min(1, 2800 / Math.max(w, h));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(w * k));
+  canvas.height = Math.max(1, Math.round(h * k));
+  canvas.getContext("2d").drawImage(fonte, 0, 0, canvas.width, canvas.height);
+  fonte.close?.();
+  liberar();
+  return canvas;
+}
 
 function desenha(bmp, alvoLado) {
   const maior = Math.max(bmp.width, bmp.height);
@@ -216,7 +248,6 @@ async function ocrImagem(blob) {
       if (qualidade(nota) >= 3) break;
     }
   }
-  bmp.close?.();
   globalThis.__ultimoOcr = melhor?.texto; // útil para diagnóstico no console
   return melhor;
 }
@@ -329,11 +360,14 @@ export async function lerNota(file, { onEtapa } = {}) {
   let origem = null;
 
   try {
-    if (file.type === "application/pdf") {
+    const nome = (file.name || "").toLowerCase();
+    const ehPdf = file.type === "application/pdf" || nome.endsWith(".pdf");
+    const ehImagem = file.type.startsWith("image/") || /\.(jpe?g|png|webp|heic|heif|gif|bmp)$/.test(nome) || (!file.type && !ehPdf);
+    if (ehPdf) {
       const r = await lerPdf(file);
       nota = r.nota;
       origem = r.origem;
-    } else if (file.type.startsWith("image/")) {
+    } else if (ehImagem) {
       const r = await ocrImagem(file);
       nota = r.nota;
       origem = "ocr";

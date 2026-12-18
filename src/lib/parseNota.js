@@ -260,6 +260,19 @@ function parseLinhaDanfe(linha) {
       }
     }
   }
+  // OCR sem vírgulas ("2 4500) 9000"): quantidade pequena + unitário em centavos => total = qtd × unitário
+  if (!total) {
+    const toks = depois.split(/\s+/).map((x) => x.replace(/^[^\dA-Za-z]+|[^\d]+$/g, "")).filter(Boolean);
+    const i0 = toks.findIndex((x, k) => /^\d{1,3}$/.test(x) && /^\d{3,6}$/.test(toks[k + 1] || "") && !/^[0-9]{4}$/.test(x));
+    if (i0 >= 0) {
+      const q = Number(toks[i0]);
+      const u = Number(toks[i0 + 1]) / 100;
+      if (q > 0 && u > 0) {
+        quantidade = q;
+        total = Math.round(q * u * 100) / 100;
+      }
+    }
+  }
   // o OCR às vezes perde a vírgula ("4500)" = 45,00): guarda como pista do unitário
   let pista = 0;
   if (!total) {
@@ -338,7 +351,7 @@ function achaItens(linhas) {
 
 // ---------- fornecedor ----------
 const SUFIXO_EMPRESA = /\b(ltda|eireli|s\/?a|epp|me|mei|cia|comercio|comercial|distribuidora|atacad|supermerc|mercado|mercadinho|padaria|restaurante|acougue|hortifruti|loja|casa|center|empresa|industria|servicos|posto|farmacia|drogaria|panificadora|pescados|bebidas|frios|embalagens)\b/i;
-const NAO_NOME = /(cnpj|cpf|inscri|\bie\b|danfe|nfc-?e|nf-?e|documento\s*auxiliar|cupom|extrato|consumidor|fiscal|chave|rua\b|av\.|avenida|rodovia|bairro|cep\b|tel[\s.:]|fone|www\.|http|@|via\s*do|serie|n[º°o]\s*\d|data|emiss|recibo|fatura|boleto|recebi|recebemos|quantia|referente|importancia|reais\b|r\$|obrigad|volte|agradec|sempre|bem-?vindo|comanda|mesa\b)/i;
+const NAO_NOME = /(cnpj|cpf|inscri|\bie\b|danfe|nfc-?e|nf-?e|documento\s*auxiliar|cupom|extrato|consumidor|fiscal|chave|\brua(?:\b|d[aeo]s?\b)|av\.|avenida|rodovia|bairro|cep\b|tel[\s.:]|fone|www\.|http|@|via\s*do|serie|n[º°o]\s*\d|data|emiss|recibo|fatura|boleto|recebi|recebemos|quantia|referente|importancia|reais\b|r\$|obrigad|volte|agradec|sempre|bem-?vindo|comanda|mesa\b)/i;
 
 const SIGLAS = new Set(["S/S", "S.A", "LTDA", "ME", "MEI", "EPP", "SA", "S/A", "EIRELI", "CIA", "II", "III", "IV", "BR", "CD"]);
 const MINUSCULAS = new Set(["de", "da", "do", "das", "dos", "e", "em"]);
@@ -394,7 +407,7 @@ function achaFornecedor(linhas, tipo = "") {
   const rodape = tipo === "recibo" || tipo === "fatura" ? linhas.slice(-4) : [];
   const topo = [...base.slice(0, 12), ...rodape];
   // textos de colunas diferentes vêm na mesma linha do OCR: avalia cada pedaço
-  const candidatos = topo.flatMap((l, i) => l.split(/\s*\|\s*|\s{3,}/).map((seg) => ({ seg: seg.trim(), i })));
+  const candidatos = topo.flatMap((l, i) => l.split(/\s*\|\s*|\s{3,}/).map((seg) => ({ seg: seg.trim().replace(/\s+(?:documento\s+auxiliar|nota\s+fiscal\s+eletr[oô]nica|danfe)\b.*$/i, ""), i })));
   const pontuado = candidatos
     .map(({ seg, i }) => {
       const limpa = limpaNome(seg);
@@ -425,6 +438,38 @@ function achaTipo(texto) {
   if (/danfe|nf-?e\b|nota fiscal (eletronica|de servico)|nfs-?e/.test(n)) return "nota_fiscal";
   if (/recibo|recebi\b|recebemos/.test(n)) return "recibo";
   return "nota_fiscal";
+}
+
+
+// ---------- forma de pagamento ----------
+/** "credito" | "debito" | "pix" | "dinheiro" | "boleto" | "" (não achou). */
+export function achaPagamento(textoBruto, tipo = "") {
+  const linhas = String(textoBruto || "")
+    .split("\n")
+    .map((l) => norm(l).replace(/\s+/g, " ").trim())
+    // ignora trechos que citam "crédito/débito" sem ser forma de pagamento
+    .filter((l) => l && !/credito fiscal|credito de icms|nota de debito|debito automatico|imposto|tribut|icms|legislacao/.test(l));
+  const todo = linhas.join("\n");
+
+  if (tipo === "fatura" || /boleto|linha digitavel|codigo de barras/.test(todo)) {
+    if (!/cartao|credito|debito/.test(todo)) return "boleto";
+  }
+  // começa a olhar a partir do bloco "forma de pagamento", quando existe
+  const ini = linhas.findIndex((l) => /forma\s*(de)?\s*pag|pagamento|valor pago/.test(l));
+  const regiao = (ini >= 0 ? linhas.slice(ini) : linhas).join("\n");
+  const acha = (re) => regiao.search(re);
+
+  const pos = {
+    credito: acha(/\b(cartao\s*(de)?\s*credito|credito(\s*(a vista|parcelado|visa|master\w*|elo))?|cred|mastercard credito|visa credito)\b/),
+    debito: acha(/\b(cartao\s*(de)?\s*debito|debito(\s*(a vista|visa|master\w*|elo))?|deb|maestro|visa electron)\b/),
+    pix: acha(/\bpix\b/),
+    dinheiro: acha(/\bdinheiro\b/),
+  };
+  const achados = Object.entries(pos).filter(([, i]) => i >= 0).sort((a, b) => a[1] - b[1]);
+  if (achados.length) return achados[0][0];
+  if (/\bcartao\b/.test(regiao)) return "credito"; // "cartão" sem dizer qual: o mais comum; o app deixa corrigir
+  if (/boleto/.test(todo)) return "boleto";
+  return "";
 }
 
 // ---------- categoria (palavras-chave) ----------
@@ -502,6 +547,9 @@ export function interpretarTexto(textoBruto) {
   const fornecedor = achaFornecedor(linhas, tipo);
   const semBoilerplate = linhas.filter((l) => !/imposto|tribut|icms|\bipi\b|simples nacional|credito fiscal|legislacao|natureza da|fonte:/i.test(semAcento(l))).join("\n");
   const categoria = detectaCategoria({ fornecedor, itens, texto: semBoilerplate, tipo });
+  const forma_pagamento = achaPagamento(texto, tipo);
+  // comprovante/cupom pago na hora (cartão, Pix, dinheiro) já nasce como "pago"; boleto/fatura nasce "não pago"
+  const status_pagamento = ["credito", "debito", "pix", "dinheiro"].includes(forma_pagamento) && tipo !== "fatura" ? "pago" : "nao_pago";
 
   return {
     fornecedor,
@@ -510,6 +558,8 @@ export function interpretarTexto(textoBruto) {
     valor_total,
     tipo,
     categoria,
+    forma_pagamento,
+    status_pagamento,
     itens,
   };
 }

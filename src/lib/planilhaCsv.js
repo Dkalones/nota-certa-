@@ -1,4 +1,4 @@
-import { categoriaLabel, monthLabel, tipoLabel } from "@/lib/format";
+import { categoriaLabel, formaLabel, monthLabel, statusDaNota, statusLabel, tipoLabel } from "@/lib/format";
 
 const numero = (valor) => (Number(valor) || 0).toFixed(2).replace(".", ",");
 
@@ -32,7 +32,7 @@ export function baixarPlanilhaCsv({ mes, porCategoria, notas, total, quantidade,
   linhas.push("");
 
   linhas.push(linha("Notas do mês"));
-  linhas.push(linha("Data", "Fornecedor", "CNPJ", "Categoria", "Tipo", "Valor", "Observações"));
+  linhas.push(linha("Data", "Fornecedor", "CNPJ", "Categoria", "Tipo", "Pagamento", "Situação", "Valor", "Observações"));
   notas.forEach((nota) => {
     linhas.push(
       linha(
@@ -41,6 +41,8 @@ export function baixarPlanilhaCsv({ mes, porCategoria, notas, total, quantidade,
         nota.cnpj,
         categoriaLabel(nota.categoria),
         tipoLabel(nota.tipo),
+        formaLabel(nota.forma_pagamento),
+        statusLabel(statusDaNota(nota)),
         numero(nota.valor_total),
         nota.observacoes,
       ),

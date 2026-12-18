@@ -16,6 +16,9 @@ const CAMPOS_VAZIOS = {
   valor_total: "",
   categoria: "insumos",
   tipo: "nota_fiscal",
+  forma_pagamento: "",
+  status_pagamento: "nao_pago",
+  data_pagamento: "",
   observacoes: "",
   itens: [],
 };
@@ -48,7 +51,7 @@ export default function Escanear() {
     setErro("");
     setStage("lendo");
 
-    const tipo = file.type === "application/pdf" ? "pdf" : "imagem";
+    const tipo = (file.type === "application/pdf" || /\.pdf$/i.test(file.name || "")) ? "pdf" : "imagem";
     let arquivoId = "";
     try {
       arquivoId = await salvarArquivo(file);
@@ -167,14 +170,14 @@ export default function Escanear() {
             accept="image/*"
             capture="environment"
             className="hidden"
-            onChange={(event) => ler(event.target.files?.[0])}
+            onChange={(event) => { const f = event.target.files?.[0]; event.target.value = ""; ler(f); }}
           />
           <input
             ref={arquivoRef}
             type="file"
             accept="image/*,application/pdf"
             className="hidden"
-            onChange={(event) => ler(event.target.files?.[0])}
+            onChange={(event) => { const f = event.target.files?.[0]; event.target.value = ""; ler(f); }}
           />
 
           {erro && <p className="mt-4 text-sm text-destructive">{erro}</p>}

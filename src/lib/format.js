@@ -103,3 +103,37 @@ export const TIPOS = [
 ];
 
 export const tipoLabel = (value) => TIPOS.find((item) => item.value === value)?.label ?? "Nota";
+
+export const FORMAS_PAGAMENTO = [
+  { value: "credito", label: "Crédito" },
+  { value: "debito", label: "Débito" },
+  { value: "pix", label: "Pix" },
+  { value: "dinheiro", label: "Dinheiro" },
+  { value: "boleto", label: "Boleto" },
+  { value: "outro", label: "Outro / não informado" },
+];
+
+export const formaLabel = (value) => FORMAS_PAGAMENTO.find((item) => item.value === value)?.label ?? "Não informado";
+
+export const STATUS_PAGAMENTO = [
+  { value: "pago", label: "Pago" },
+  { value: "nao_pago", label: "Não pago" },
+  { value: "agendado", label: "Agendado" },
+];
+
+export const statusLabel = (value) => STATUS_PAGAMENTO.find((item) => item.value === value)?.label ?? "Não pago";
+
+// Notas antigas (sem o campo) contam como "não pago" até você marcar.
+export const statusDaNota = (nota) => nota?.status_pagamento || "nao_pago";
+
+export const statusEstilo = {
+  pago: "bg-emerald-500/12 text-emerald-700 ring-emerald-600/25",
+  nao_pago: "bg-rose-500/10 text-rose-700 ring-rose-600/25",
+  agendado: "bg-amber-500/15 text-amber-700 ring-amber-600/30",
+};
+
+export const dataBr = (iso) => {
+  if (!iso) return "";
+  const [ano, mes, dia] = String(iso).slice(0, 10).split("-");
+  return `${dia}/${mes}/${ano}`;
+};

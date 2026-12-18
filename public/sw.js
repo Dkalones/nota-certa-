@@ -1,5 +1,5 @@
 // Service worker: o app abre e lê notas sem internet depois da primeira visita.
-const VERSAO = "nota-certa-v1";
+const VERSAO = "nota-certa-v3";
 
 // Na instalação guarda a página e os arquivos que ela usa (JS/CSS com hash), para abrir offline logo na 2ª vez.
 self.addEventListener("install", (e) => {

@@ -16,6 +16,9 @@ const paraCampos = (nota) => ({
   valor_total: nota.valor_total ?? "",
   categoria: nota.categoria || "outros",
   tipo: nota.tipo || "nota_fiscal",
+  forma_pagamento: nota.forma_pagamento || "",
+  status_pagamento: nota.status_pagamento || "nao_pago",
+  data_pagamento: nota.data_pagamento || "",
   observacoes: nota.observacoes || "",
   itens: nota.itens || [],
 });

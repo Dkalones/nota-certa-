@@ -17,6 +17,11 @@ Suba para o GitHub, importe o repositório no Vercel e faça o deploy (vercel.js
 - Busca na base do mês.
 - Instalável no celular (PWA) e abre offline depois da primeira visita; o OCR também funciona offline depois do primeiro uso.
 
+- Menu **Itens comprados**: todos os itens das notas do mês, por nota (abre e fecha) ou numa lista só com todos os itens, com busca por item/fornecedor e filtros por situação e forma de pagamento.
+- **Forma de pagamento** detectada na leitura (crédito, débito, Pix, dinheiro, boleto) e editável.
+- **Situação do pagamento**: Pago, Não pago ou Agendado (com data), marcada na nota ou direto no menu Itens comprados. Cupom/comprovante pago na hora já entra como "Pago"; boleto/fatura entra como "Não pago". Notas antigas contam como "Não pago" até você marcar.
+- O CSV do resumo inclui as colunas Pagamento e Situação.
+
 ## Como as notas são lidas (100% sem IA, sem chave, sem custo)
 1. PDF com texto (DANFE, fatura): lê o texto direto, sem OCR (mais preciso).
 2. Foto ou PDF escaneado: OCR no navegador. O motor e o idioma português ficam em public/tesseract (não dependem de CDN). A imagem é tratada antes (escala ~1400 px, contraste, binarização) e a segunda variante só roda se a primeira não fechar (campos principais + soma dos itens batendo com o total). O motor de OCR é carregado em segundo plano ao abrir a tela de escanear.

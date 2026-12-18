@@ -11,7 +11,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Plus, Trash2 } from "lucide-react";
-import { CATEGORIAS, GRUPOS_CATEGORIA, TIPOS, brl } from "@/lib/format";
+import { CATEGORIAS, FORMAS_PAGAMENTO, GRUPOS_CATEGORIA, STATUS_PAGAMENTO, TIPOS, brl } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 export default function NotaForm({ value, onChange }) {
   const set = (patch) => onChange({ ...value, ...patch });
@@ -95,6 +96,55 @@ export default function NotaForm({ value, onChange }) {
             ))}
           </SelectContent>
         </Select>
+      </div>
+
+      <div className="space-y-3 rounded-2xl border border-border/70 bg-secondary/30 p-3.5">
+        <div className="space-y-1.5">
+          <Label>Forma de pagamento</Label>
+          <Select value={value.forma_pagamento || "outro"} onValueChange={(forma_pagamento) => set({ forma_pagamento })}>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {FORMAS_PAGAMENTO.map((forma) => (
+                <SelectItem key={forma.value} value={forma.value}>
+                  {forma.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label>Situação do pagamento</Label>
+          <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Situação do pagamento">
+            {STATUS_PAGAMENTO.map((st) => {
+              const ativo = (value.status_pagamento || "nao_pago") === st.value;
+              return (
+                <button
+                  key={st.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={ativo}
+                  onClick={() => set({ status_pagamento: st.value })}
+                  className={cn(
+                    "rounded-xl border px-2 py-2 text-sm transition-colors",
+                    ativo ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-border bg-card text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {st.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {(value.status_pagamento === "agendado" || value.status_pagamento === "pago") && (
+          <div className="space-y-1.5">
+            <Label htmlFor="data_pagamento">{value.status_pagamento === "agendado" ? "Data agendada" : "Pago em"}</Label>
+            <Input id="data_pagamento" type="date" value={value.data_pagamento || ""} onChange={(event) => set({ data_pagamento: event.target.value })} />
+          </div>
+        )}
       </div>
 
       <ItensEditor itens={value.itens || []} total={Number(value.valor_total) || 0} onChange={(itens) => set({ itens })} onUsarSoma={(soma) => set({ valor_total: soma })} />

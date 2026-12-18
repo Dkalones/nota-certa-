@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { categoriaDot, categoriaLabel, brl, shortDate, tipoLabel } from "@/lib/format";
+import { categoriaDot, categoriaLabel, brl, formaLabel, shortDate, statusDaNota, statusEstilo, statusLabel, tipoLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 function MiniReceipt() {
@@ -31,6 +31,12 @@ export default function NotaRow({ nota }) {
           <span>{tipoLabel(nota.tipo)}</span>
           <span className="text-border">·</span>
           <span className="tabular">{shortDate(nota.data)}</span>
+        </div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium ring-1", statusEstilo[statusDaNota(nota)])}>{statusLabel(statusDaNota(nota))}</span>
+          {nota.forma_pagamento && nota.forma_pagamento !== "outro" && (
+            <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] text-muted-foreground">{formaLabel(nota.forma_pagamento)}</span>
+          )}
         </div>
       </div>
       <p className="tabular shrink-0 font-display text-lg text-foreground">{brl(nota.valor_total)}</p>

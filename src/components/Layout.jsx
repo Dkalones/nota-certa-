@@ -1,12 +1,13 @@
 import { useRef } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { BookOpen, DatabaseBackup, PieChart, ReceiptText, ScanLine, Upload } from "lucide-react";
+import { BookOpen, DatabaseBackup, PieChart, ReceiptText, ScanLine, ShoppingBasket, Upload } from "lucide-react";
 import { exportarBackup, importarBackup } from "@/lib/db";
 import { cn } from "@/lib/utils";
 
 const NAV = [
   { to: "/", label: "Base do mês", icon: BookOpen },
+  { to: "/itens", label: "Itens comprados", icon: ShoppingBasket },
   { to: "/resumo", label: "Resumo do mês", icon: PieChart },
   { to: "/escanear", label: "Escanear nota", icon: ScanLine },
 ];
@@ -103,13 +104,13 @@ export default function Layout() {
         <main className="pb-28 lg:pb-12"><Outlet /></main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 border-t border-border/70 bg-card/95 backdrop-blur lg:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-border/70 bg-card/95 backdrop-blur lg:hidden">
         {NAV.map(({ to, label, icon: Icon }) => (
           <Link
             key={to}
             to={to}
             className={cn(
-              "flex flex-col items-center gap-1 py-3 text-[11px] tracking-wide transition-colors",
+              "flex flex-col items-center gap-1 py-3 text-[10px] tracking-wide transition-colors",
               active(to) ? "text-primary" : "text-muted-foreground",
             )}
           >
