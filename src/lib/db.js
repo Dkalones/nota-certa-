@@ -1,0 +1,151 @@
+// Armazenamento local no navegador (IndexedDB): notas + arquivos escaneados.
+// Nada sai do aparelho, e não existe conta nem login.
+const DB_NAME = "nota-certa";
+const DB_VERSION = 1;
+
+let dbPromise;
+const open = () =>
+  (dbPromise ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains("notas")) {
+        const notas = db.createObjectStore("notas", { keyPath: "id" });
+        notas.createIndex("mes", "mes");
+      }
+      if (!db.objectStoreNames.contains("arquivos")) db.createObjectStore("arquivos", { keyPath: "id" });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  }));
+
+const run = async (store, mode, fn) => {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, mode);
+    const result = fn(tx.objectStore(store));
+    tx.oncomplete = () => resolve(result?.result ?? result);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+};
+
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+
+export async function listarNotasDoMes(mes) {
+  const todas = await run("notas", "readonly", (s) => s.index("mes").getAll(mes));
+  return (todas || []).sort((a, b) => String(b.data || "").localeCompare(String(a.data || "")));
+}
+
+export async function obterNota(id) {
+  const nota = await run("notas", "readonly", (s) => s.get(id));
+  return nota || null;
+}
+
+export async function criarNota(dados) {
+  const nota = { ...dados, id: uid(), criado_em: new Date().toISOString() };
+  await run("notas", "readwrite", (s) => s.put(nota));
+  return nota;
+}
+
+export async function atualizarNota(id, dados) {
+  const atual = await obterNota(id);
+  if (!atual) throw new Error("Nota não encontrada");
+  const nota = { ...atual, ...dados, id };
+  await run("notas", "readwrite", (s) => s.put(nota));
+  return nota;
+}
+
+export async function excluirNota(id) {
+  const nota = await obterNota(id);
+  await run("notas", "readwrite", (s) => s.delete(id));
+  if (nota?.arquivo_id) await run("arquivos", "readwrite", (s) => s.delete(nota.arquivo_id));
+}
+
+export async function salvarArquivo(file) {
+  const id = uid();
+  await run("arquivos", "readwrite", (s) => s.put({ id, blob: file, nome: file.name, tipo: file.type }));
+  return id;
+}
+
+export async function obterArquivo(id) {
+  const reg = await run("arquivos", "readonly", (s) => s.get(id));
+  return reg?.blob || null;
+}
+
+// Soma de valor_total por campo (categoria, fornecedor...), como o antigo "aggregate".
+export const somarPor = (notas, campo) => {
+  const mapa = new Map();
+  for (const n of notas) {
+    const chave = n[campo] || "";
+    const atual = mapa.get(chave) || { [campo]: chave, sum_valor_total: 0, count: 0 };
+    atual.sum_valor_total += Number(n.valor_total) || 0;
+    atual.count += 1;
+    mapa.set(chave, atual);
+  }
+  return [...mapa.values()];
+};
+
+// ---------- backup ----------
+const blobParaDataUrl = (blob) =>
+  new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+
+export async function exportarBackup() {
+  const notas = await run("notas", "readonly", (s) => s.getAll());
+  const arquivos = await run("arquivos", "readonly", (s) => s.getAll());
+  const arqs = [];
+  for (const a of arquivos) arqs.push({ id: a.id, nome: a.nome, tipo: a.tipo, dataUrl: await blobParaDataUrl(a.blob) });
+  return { app: "nota-certa", versao: 1, exportado_em: new Date().toISOString(), notas, arquivos: arqs };
+}
+
+export async function importarBackup(json) {
+  if (json?.app !== "nota-certa") throw new Error("Arquivo de backup inválido");
+  for (const a of json.arquivos || []) {
+    const blob = await (await fetch(a.dataUrl)).blob();
+    await run("arquivos", "readwrite", (s) => s.put({ id: a.id, blob, nome: a.nome, tipo: a.tipo }));
+  }
+  for (const n of json.notas || []) await run("notas", "readwrite", (s) => s.put(n));
+  return (json.notas || []).length;
+}
+
+// ---------- histórico: aprende com o que você já corrigiu ----------
+const semAcentoLower = (s) =>
+  String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/** Última nota do mesmo CNPJ (ou mesmo nome de fornecedor): reaproveita nome, categoria e tipo já ajustados por você. */
+export async function buscarHistorico({ cnpj, fornecedor }) {
+  const todas = await run("notas", "readonly", (s) => s.getAll());
+  const recentes = (todas || []).sort((a, b) => String(b.criado_em || "").localeCompare(String(a.criado_em || "")));
+  const digitos = String(cnpj || "").replace(/\D/g, "");
+  const nome = semAcentoLower(fornecedor);
+  const achada =
+    (digitos && recentes.find((n) => String(n.cnpj || "").replace(/\D/g, "") === digitos)) ||
+    (nome.length >= 4 && recentes.find((n) => semAcentoLower(n.fornecedor) === nome));
+  return achada ? { fornecedor: achada.fornecedor, categoria: achada.categoria, tipo: achada.tipo, cnpj: achada.cnpj } : null;
+}
+
+/** Mesma data, mesmo valor e mesmo CNPJ (ou, sem CNPJ nos dois, mesmo nome de fornecedor). Função pura, testável em Node. */
+export function ehMesmaCompra(n, { cnpj, fornecedor, data, valor_total }) {
+  if (String(n.data || "").slice(0, 10) !== String(data || "").slice(0, 10)) return false;
+  if (Math.abs((Number(n.valor_total) || 0) - Number(valor_total)) > 0.005) return false;
+  const digitos = String(cnpj || "").replace(/\D/g, "");
+  const d = String(n.cnpj || "").replace(/\D/g, "");
+  if (digitos && d) return digitos === d;
+  const nome = semAcentoLower(fornecedor);
+  return nome.length >= 3 && semAcentoLower(n.fornecedor) === nome;
+}
+
+/** Nota já lançada da mesma compra (inclui o comprovante do cartão de uma nota fiscal, e vice-versa). */
+export async function buscarDuplicada(campos) {
+  if (!campos.data || !Number(campos.valor_total)) return null;
+  const doMes = await listarNotasDoMes(String(campos.data).slice(0, 7));
+  return doMes.find((n) => ehMesmaCompra(n, campos)) || null;
+}
+
+/** "comprovante": só prova o pagamento (cartão/Pix). "documento": nota fiscal, cupom, fatura. */
+export const naturezaDoTipo = (tipo) => (tipo === "recibo" ? "comprovante" : "documento");

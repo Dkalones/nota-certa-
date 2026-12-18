@@ -1,0 +1,103 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 34 78% 96%;
+    --foreground: 33 14% 18%;
+    --card: 38 100% 99%;
+    --card-foreground: 33 14% 18%;
+    --popover: 38 100% 99%;
+    --popover-foreground: 33 14% 18%;
+    --primary: 12 53% 50%;
+    --primary-foreground: 34 100% 98%;
+    --secondary: 29 74% 94%;
+    --secondary-foreground: 33 22% 22%;
+    --muted: 32 60% 95%;
+    --muted-foreground: 33 10% 42%;
+    --accent: 29 68% 92%;
+    --accent-foreground: 33 22% 20%;
+    --destructive: 0 60% 48%;
+    --destructive-foreground: 34 100% 98%;
+    --border: 30 48% 88%;
+    --input: 30 48% 88%;
+    --ring: 12 53% 50%;
+    --chart-1: 12 60% 55%;
+    --chart-2: 140 20% 45%;
+    --chart-3: 38 70% 60%;
+    --chart-4: 190 25% 45%;
+    --chart-5: 340 40% 60%;
+    --radius: 0.875rem;
+    --font-display: "Fraunces", ui-serif, Georgia, Cambria, "Times New Roman", serif;
+    --font-heading: "Fraunces", ui-serif, Georgia, Cambria, "Times New Roman", serif;
+    --font-body: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --sidebar-background: 34 62% 94%;
+    --sidebar-foreground: 33 18% 20%;
+    --sidebar-primary: 12 53% 50%;
+    --sidebar-primary-foreground: 34 100% 98%;
+    --sidebar-accent: 29 72% 91%;
+    --sidebar-accent-foreground: 33 18% 18%;
+    --sidebar-border: 30 48% 88%;
+    --sidebar-ring: 12 53% 50%;
+  }
+
+  .dark {
+    --background: 26 15% 10%;
+    --foreground: 34 40% 95%;
+    --card: 26 13% 13%;
+    --card-foreground: 34 40% 95%;
+    --popover: 26 13% 13%;
+    --popover-foreground: 34 40% 95%;
+    --primary: 12 60% 56%;
+    --primary-foreground: 26 20% 10%;
+    --secondary: 26 12% 19%;
+    --secondary-foreground: 34 40% 95%;
+    --muted: 26 12% 19%;
+    --muted-foreground: 34 12% 66%;
+    --accent: 26 12% 19%;
+    --accent-foreground: 34 40% 95%;
+    --destructive: 0 55% 42%;
+    --destructive-foreground: 34 40% 95%;
+    --border: 26 12% 22%;
+    --input: 26 12% 22%;
+    --ring: 12 60% 56%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground font-body antialiased;
+    font-feature-settings: "ss01", "cv11";
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-display;
+    font-variation-settings: "SOFT" 0, "WONK" 0;
+  }
+}
+
+@layer utilities {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .paper-grain {
+    background-image: radial-gradient(hsl(var(--foreground) / 0.045) 0.5px, transparent 0.5px);
+    background-size: 6px 6px;
+  }
+
+  .rule-dashed {
+    background-image: linear-gradient(to right, hsl(var(--border)) 55%, transparent 0%);
+    background-position: bottom;
+    background-size: 9px 1px;
+    background-repeat: repeat-x;
+  }
+}

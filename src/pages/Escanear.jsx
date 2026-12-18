@@ -1,0 +1,260 @@
+
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, Camera, FileUp, Loader2, PencilLine, RotateCcw, Save } from "lucide-react";
+
+import NotaForm from "@/components/NotaForm";
+import NotaImagem from "@/components/NotaImagem";
+import { buscarDuplicada, criarNota, naturezaDoTipo, salvarArquivo } from "@/lib/db";
+import { lerNota, preaquecer } from "@/lib/extract";
+
+const CAMPOS_VAZIOS = {
+  fornecedor: "",
+  cnpj: "",
+  data: "",
+  valor_total: "",
+  categoria: "insumos",
+  tipo: "nota_fiscal",
+  observacoes: "",
+  itens: [],
+};
+
+const hoje = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+};
+
+export default function Escanear() {
+  const [stage, setStage] = useState("escolher");
+  const [etapa, setEtapa] = useState("");
+
+  useEffect(() => {
+    preaquecer(); // baixa o motor de OCR enquanto você escolhe a foto
+  }, []);
+  const [arquivo, setArquivo] = useState(null);
+  const [campos, setCampos] = useState(CAMPOS_VAZIOS);
+  const [erro, setErro] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const [duplicada, setDuplicada] = useState(null);
+
+  const cameraRef = useRef(null);
+  const arquivoRef = useRef(null);
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const ler = async (file) => {
+    if (!file) return;
+    setErro("");
+    setStage("lendo");
+
+    const tipo = file.type === "application/pdf" ? "pdf" : "imagem";
+    let arquivoId = "";
+    try {
+      arquivoId = await salvarArquivo(file);
+      setArquivo({ id: arquivoId, tipo });
+    } catch {
+      setErro("Não conseguimos guardar o arquivo neste aparelho. Verifique o espaço disponível.");
+      setStage("escolher");
+      return;
+    }
+
+    const { nota, origem, aprendeu } = await lerNota(file, { onEtapa: setEtapa });
+    if (nota) {
+      setCampos({ ...CAMPOS_VAZIOS, ...nota, data: nota.data || hoje() });
+      if (origem === "ocr") setErro("Lido por OCR, sem IA: confira principalmente valor, data e fornecedor antes de salvar.");
+      else if (origem === "pdf") setErro("Dados lidos do texto do PDF. Confira antes de salvar.");
+      else if (aprendeu) setErro("");
+    } else {
+      setCampos({ ...CAMPOS_VAZIOS, data: hoje() });
+      setErro("Não foi possível ler o documento automaticamente. Preencha os dados abaixo.");
+    }
+    setStage("revisar");
+  };
+
+  const salvar = async (forcar = false) => {
+    if (!campos.fornecedor.trim() || !Number(campos.valor_total)) {
+      setErro("Informe o fornecedor e o valor total para salvar.");
+      return;
+    }
+    setSalvando(true);
+    setErro("");
+    try {
+      const data = campos.data || hoje();
+      if (forcar !== true) {
+        const igual = await buscarDuplicada({ ...campos, data });
+        if (igual) {
+          setDuplicada(igual);
+          setSalvando(false);
+          return;
+        }
+      }
+      const criada = await criarNota({
+        ...campos,
+        valor_total: Number(campos.valor_total) || 0,
+        mes: data.slice(0, 7),
+        arquivo_id: arquivo?.id || "",
+        arquivo_tipo: arquivo?.tipo || "imagem",
+      });
+      await queryClient.invalidateQueries();
+      navigate(`/notas/${criada.id}`);
+    } catch {
+      setErro("Não conseguimos salvar a nota. Tente novamente.");
+      setSalvando(false);
+    }
+  };
+
+  const reiniciar = () => {
+    setArquivo(null);
+    setDuplicada(null);
+    setCampos(CAMPOS_VAZIOS);
+    setErro("");
+    setStage("escolher");
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-5xl px-5 pt-8 md:px-10 md:pt-12">
+      <p className="text-[11px] uppercase tracking-[0.22em] text-muted-foreground">Escanear</p>
+      <h1 className="mt-2 font-display text-3xl tracking-tight md:text-4xl">Nova nota na base</h1>
+      <p className="mt-2 max-w-xl text-sm text-muted-foreground">
+        Fotografe a nota fiscal, o cupom ou o recibo. O app lê os dados e guarda tudo neste aparelho, na base do mês.
+      </p>
+
+      {stage === "escolher" && (
+        <div className="mt-8 rounded-2xl border border-dashed border-border bg-card/70 p-8 text-center shadow-[0_1px_0_hsl(var(--border)/0.5)]">
+          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-secondary text-primary">
+            <Camera className="h-6 w-6" strokeWidth={1.6} />
+          </span>
+          <h2 className="mt-4 font-display text-lg tracking-tight">Comece pela imagem</h2>
+          <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
+            Enquadre o documento inteiro, com boa luz. Fotos e PDFs são aceitos.
+          </p>
+
+          <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => cameraRef.current?.click()}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition-transform hover:-translate-y-0.5 sm:w-auto"
+            >
+              <Camera className="h-4 w-4" strokeWidth={1.75} />
+              Tirar foto
+            </button>
+            <button
+              type="button"
+              onClick={() => arquivoRef.current?.click()}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-border bg-card px-5 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-secondary sm:w-auto"
+            >
+              <FileUp className="h-4 w-4" strokeWidth={1.75} />
+              Escolher arquivo
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCampos({ ...CAMPOS_VAZIOS, data: hoje() });
+              setStage("revisar");
+            }}
+            className="mt-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          >
+            <PencilLine className="h-4 w-4" strokeWidth={1.75} />
+            Lançar sem foto
+          </button>
+
+          <input
+            ref={cameraRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={(event) => ler(event.target.files?.[0])}
+          />
+          <input
+            ref={arquivoRef}
+            type="file"
+            accept="image/*,application/pdf"
+            className="hidden"
+            onChange={(event) => ler(event.target.files?.[0])}
+          />
+
+          {erro && <p className="mt-4 text-sm text-destructive">{erro}</p>}
+        </div>
+      )}
+
+      {stage === "lendo" && (
+        <div className="mt-8 flex flex-col items-center gap-3 rounded-2xl border border-border/70 bg-card p-12 text-center">
+          <Loader2 className="h-6 w-6 animate-spin text-primary" />
+          <p className="font-display text-lg">Lendo a nota…</p>
+          <p className="text-sm text-muted-foreground">{etapa || "Identificando fornecedor, data, valor e itens."}</p>
+        </div>
+      )}
+
+      {stage === "revisar" && (
+        <div className="mt-8 grid gap-6 lg:grid-cols-2">
+          <div className="space-y-3">
+            {arquivo && (
+              <div className="rounded-2xl border border-border/70 bg-card p-3">
+                <NotaImagem arquivoId={arquivo?.id} fileType={arquivo?.tipo} />
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={reiniciar}
+              className="inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <RotateCcw className="h-4 w-4" strokeWidth={1.75} />
+              Escanear outro documento
+            </button>
+          </div>
+
+          <div className="rounded-2xl border border-border/70 bg-card p-5 shadow-[0_1px_0_hsl(var(--border)/0.5)]">
+            <div className="flex items-baseline justify-between">
+              <h2 className="font-display text-lg tracking-tight">Confira os dados lidos</h2>
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Ajuste o que precisar antes de adicionar à base do mês.
+            </p>
+
+            <div className="mt-5">
+              <NotaForm value={campos} onChange={setCampos} />
+            </div>
+
+            {erro && <p className="mt-4 text-sm text-destructive">{erro}</p>}
+
+            {duplicada && (
+              <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-sm">
+                <p className="flex items-center gap-2 font-medium text-foreground">
+                  <AlertTriangle className="h-4 w-4 text-amber-600" />{" "}
+                  {naturezaDoTipo(duplicada.tipo) !== naturezaDoTipo(campos.tipo) ? "Parece a mesma compra de uma nota já lançada" : "Parece que essa nota já foi lançada"}
+                </p>
+                <p className="mt-1 text-muted-foreground">
+                  {naturezaDoTipo(duplicada.tipo) !== naturezaDoTipo(campos.tipo)
+                    ? "Nota fiscal e comprovante do cartão, com mesma data, valor e fornecedor. Lançar os dois conta o gasto em dobro."
+                    : "Mesma data, valor e fornecedor de uma nota existente."}
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <Link to={`/notas/${duplicada.id}`} className="text-primary underline-offset-4 hover:underline">
+                    Ver a nota existente
+                  </Link>
+                  <button type="button" onClick={() => salvar(true)} className="rounded-full border border-border bg-card px-3 py-1.5 text-foreground">
+                    Salvar mesmo assim
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => salvar()}
+              disabled={salvando}
+              className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition-opacity disabled:opacity-60"
+            >
+              {salvando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" strokeWidth={1.75} />}
+              Adicionar à base do mês
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
