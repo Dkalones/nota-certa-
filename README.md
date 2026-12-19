@@ -32,6 +32,20 @@ Suba para o GitHub, importe o repositório no Vercel e faça o deploy (vercel.js
 ## Layouts testados
 DANFE, NFC-e/cupom (inclusive item em duas linhas), nota de serviço (NFS-e), fatura/boleto (com linha digitável), comprovante de cartão, comprovante de Pix, comanda sem valor fiscal, e foto deitada (o app gira a imagem sozinho quando a leitura sai vazia). Imagens de exemplo em test/amostras.
 
+## Fotos de WhatsApp (recibos pequenos, deitados, desbotados)
+- A imagem agora é escalada pelo **lado curto** (recibo é alto e estreito), com até 3× de aumento em fotos pequenas e limite de pixels para não estourar no iPhone. A variante binária roda em resolução maior.
+- Foto deitada: o app mede se o texto lido *parece nota* (palavras como TOTAL, CNPJ, VALOR + valores) e gira sozinho quando não parece, em vez de confiar nos campos lidos.
+- Quando o OCR perde a linha do total: total = valor pago − troco; ou valor dentro do código de barras de conta de água/luz (48 dígitos).
+- CNPJ e mês também saem da chave de acesso de 44 dígitos, mesmo com 1-2 caracteres errados fora do CNPJ.
+- Conta de água/energia: itens (Água, Esgoto…) e total pela soma; o nome do cliente (acima de Inscrição/Matrícula) não vira fornecedor.
+- "Faturamento" não é mais confundido com fatura; "UNI X 29,900" (3 casas) lê quantidade certa; "ITENS 4 / TOTAL / TOTAL A PAGAR" não viram itens.
+- Fotos tiradas com a câmera (12 MP, recibo ocupando 1/3 do quadro): a variante de contraste roda com 2000 px no lado curto e a binária com 2400 px (limite de 9 MP). Para a melhor leitura: papel enchendo o quadro, de frente, sem borrão e na orientação certa.
+- CNPJ do emitente vem da chave de acesso (mesmo cortada); CNPJ de "consumidor/cliente/pagador" nunca é usado como fornecedor; CNPJ com 1-2 caracteres lidos errados é consertado pelos dígitos verificadores.
+- Boleto bancário: total pela linha digitável, fornecedor = beneficiário, sem itens (juros não viram item); vencimento vai para as observações.
+- Comprovante/pedido com itens "4 x 39,00 = 156,00" (descrição quebrada em 2 linhas) e bloco "Identificação do estabelecimento".
+- Fotos de exemplo em test/amostras/whatsapp e textos reais de OCR em test/ocr_real.
+
 ## Testes do interpretador
+    node test/fotos_whatsapp.test.mjs   # as 7 fotos de WhatsApp
     node test/parse.test.mjs
     node test/fix.test.mjs   # textos reais de OCR em test/fixtures.mjs

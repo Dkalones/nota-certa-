@@ -1,0 +1,26 @@
+=     GO: REICO SA     ;
+
+mete em AEIOU COMO DOCUMENTO FISCAL F849
+PEDIDO:20003395 CLIENTE: 499 -Vns  À SURG   IST DATA
+
+ENDERECO: AVENIDA , SN - CENTRO ARARUNA/PB
+
+OPERADOR: caixa avulso/CAIXA-O3 VENDEDOR: CAIXA QUI
+
+CODIGO DESCRICAO          QTDE VALOR TOTA
+000129 QUEIJO COALHO CASEIRO GRAND 2,000     6,00     12,00
+000050 QUEIJO MANTEIGA SERTÃO KG — 0,790 46,65     36,85
+000205 MUSSARELA KG                  1,136 — 48,99      55,65
+ITENS                                          3
+TOTAL                                                     104,51
+Desconto Total]                                 -0,01
+TOTAL À PAGAR                            104,50
+FORMAS DE PAGANENTO
+
+PRAZO                                                     104,50
+ns ASSAR EENIEAAES o
+Pedido recebido e enviado para FATURAMENTO, à em
+issão da NFe deve ser feita obrigatoriamente n
+
+modulo RETAGUARDA.
+EngePDU 1.0.0.753 | 19/11/2026 09:36:35
