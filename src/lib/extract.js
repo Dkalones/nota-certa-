@@ -1,5 +1,5 @@
 import { buscarHistorico } from "@/lib/db";
-import { cnpjValido, detectaCategoria, interpretarTexto, qualidade, tituloCase } from "@/lib/parseNota";
+import { cnpjValido, detectaCategoria, interpretarTexto, pontuaTexto, qualidade, tituloCase } from "@/lib/parseNota";
 
 // ---------------------------------------------------------------------------
 // Leitura de notas SEM IA:
@@ -34,7 +34,8 @@ async function carregaBitmap(file) {
   }
   const w = fonte.naturalWidth || fonte.width;
   const h = fonte.naturalHeight || fonte.height;
-  const k = Math.min(1, 2800 / Math.max(w, h));
+  // limite por lado e por total de pixels (iOS estoura canvas acima de ~16 MP); recibo é alto e estreito, então não dá para encolher demais
+  const k = Math.min(1, 4200 / Math.max(w, h), Math.sqrt(12_000_000 / (w * h)));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(w * k));
   canvas.height = Math.max(1, Math.round(h * k));
@@ -44,10 +45,13 @@ async function carregaBitmap(file) {
   return canvas;
 }
 
-function desenha(bmp, alvoLado) {
+function desenha(bmp, alvoCurto) {
+  // A escala sai do lado CURTO: um recibo fotografado em pé tem ~1/3 da foto de largura, e reduzir pelo lado maior
+  // (como antes) deixava o texto com poucos pixels de altura. Fotos pequenas (WhatsApp, 648×1152) sobem até 3×.
   const maior = Math.max(bmp.width, bmp.height);
-  // fotos pequenas sobem de escala, fotos enormes descem: o OCR rende mais entre ~1800 e ~2800 px
-  const escala = Math.min(2.5, Math.max(0.25, alvoLado / maior));
+  const menor = Math.min(bmp.width, bmp.height);
+  let escala = Math.min(3, Math.max(0.25, alvoCurto / menor));
+  escala = Math.min(escala, 4200 / maior, Math.sqrt(9_000_000 / (bmp.width * bmp.height)));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bmp.width * escala);
   canvas.height = Math.round(bmp.height * escala);
@@ -75,7 +79,7 @@ function aplica({ ctx, img, cinza }, canvas) {
 
 // Variante A: tons de cinza com contraste esticado (percentis 2%–98%)
 function varianteContraste(bmp) {
-  const canvas = desenha(bmp, 1400);
+  const canvas = desenha(bmp, 2000);
   const g = paraCinza(canvas);
   const hist = new Uint32Array(256);
   for (const v of g.cinza) hist[v]++;
@@ -105,7 +109,7 @@ function varianteContraste(bmp) {
 
 // Variante B: binarização adaptativa (resolve sombra e papel térmico desigual)
 function varianteBinaria(bmp) {
-  const canvas = desenha(bmp, 1400);
+  const canvas = desenha(bmp, 2400);
   const g = paraCinza(canvas);
   const { width: w, height: h } = canvas;
   const integral = new Float64Array((w + 1) * (h + 1));
@@ -236,16 +240,29 @@ async function ocrImagem(blob) {
     const temTabela = /produto|descri[cç]/i.test(texto);
     if (qualidade(nota) >= 3 && confianca >= 70 && (!temTabela || nota.itens.length > 0) && (!nota.itens.some((i) => i.deduzido) || itensBatem(nota))) break;
   }
-  // foto deitada ou de cabeça para baixo: se quase nada foi lido, tenta girar
-  if (!melhor || qualidade(melhor.nota) < 2) {
+  // foto deitada ou de cabeça para baixo: o OCR devolve lixo que ainda "acha" um nome e um valor qualquer, então não
+  // dá para decidir só pelos campos. Mede se o texto parece nota (palavras como TOTAL, CNPJ, VALOR + valores em R$).
+  if (!melhor || pontuaTexto(melhor.texto) < 20 || qualidade(melhor.nota) < 2) {
     etapa("Girando a foto…");
-    for (const graus of [90, 270, 180]) {
+    let melhorGiro = null;
+    for (const graus of [270, 90, 180]) {
       const girada = giraCanvas(bmp, graus);
       const { texto, confianca } = await reconhece(varianteContraste(girada), 6);
-      const nota = interpretarTexto(texto);
-      const q = placar(nota);
-      if (!melhor || q > melhor.q) melhor = { nota, q, confianca, texto };
-      if (qualidade(nota) >= 3) break;
+      const pt = pontuaTexto(texto);
+      if (!melhorGiro || pt > melhorGiro.pt) melhorGiro = { graus, texto, confianca, pt, girada };
+      if (pt >= 60) break; // orientação certa é óbvia
+    }
+    if (melhorGiro && melhorGiro.pt > (melhor ? pontuaTexto(melhor.texto) : 0) + 5) {
+      let cand = { nota: interpretarTexto(melhorGiro.texto), texto: melhorGiro.texto, confianca: melhorGiro.confianca };
+      cand.q = placar(cand.nota);
+      // na orientação certa vale também a variante binária (papel térmico desbotado), se ainda faltar campo
+      if (qualidade(cand.nota) < 3 || !itensBatem(cand.nota)) {
+        const r2 = await reconhece(varianteBinaria(melhorGiro.girada), 6);
+        const n2 = interpretarTexto(r2.texto);
+        const q2 = placar(n2);
+        if (q2 > cand.q) cand = { nota: n2, texto: r2.texto, confianca: r2.confianca, q: q2 };
+      }
+      melhor = cand;
     }
   }
   globalThis.__ultimoOcr = melhor?.texto; // útil para diagnóstico no console

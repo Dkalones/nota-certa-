@@ -5,7 +5,7 @@ const semAcento = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, 
 const norm = (s) => semAcento(s).toLowerCase();
 
 // ---------- números ----------
-const RE_DINHEIRO = /(?<![\d.,])\d{1,3}(?:\.\d{3})*,\d{2}(?!\d)|(?<![\d.,])\d+[.,]\d{2}(?!\d)/g;
+const RE_DINHEIRO = /(?<![\d.,])\d{1,3}(?:\.\d{3})*,\d{2}(?!\d)(?!\s*%)|(?<![\d.,])\d+[.,]\d{2}(?!\d)(?!\s*%)/g;
 
 export const paraNumero = (txt) => {
   let s = String(txt).replace(/[^\d.,]/g, "");
@@ -42,27 +42,79 @@ export function cnpjValido(cnpj) {
 
 export const formataCnpj = (d) => d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
 
-function achaCnpj(texto) {
+// CNPJ do emitente vem na chave de acesso (posições 6..20), mesmo quando só o começo da chave foi lido
+function cnpjDaChave(texto) {
+  const ch = achaChave(texto);
+  if (ch && cnpjValido(ch.slice(6, 20))) return ch.slice(6, 20);
+  for (const m of texto.matchAll(/(?:[\dOolIBS]{4}[ \t.]){5,}[\dOolIBS]{1,4}/g)) {
+    const d = corrigeDigitos(m[0]).replace(/\D/g, "");
+    if (d.length >= 20 && cnpjValido(d.slice(6, 20))) return d.slice(6, 20);
+  }
+  return "";
+}
+
+// Um caractere (ou dois) lido errado: testa os dígitos e só aceita se sobrar exatamente um CNPJ válido
+function cnpjConsertado(bruto) {
+  const base = corrigeDigitos(bruto).replace(/[^\dA-Za-z]/g, "");
+  if (base.length !== 14) return "";
+  const pos = [...base].map((c, i) => (/\d/.test(c) ? -1 : i)).filter((i) => i >= 0);
+  if (!pos.length || pos.length > 2) return "";
+  const achados = [];
+  const tenta = (arr, k) => {
+    if (k === pos.length) {
+      const c = arr.join("");
+      if (cnpjValido(c)) achados.push(c);
+      return;
+    }
+    for (let d = 0; d <= 9; d++) {
+      arr[pos[k]] = String(d);
+      tenta(arr, k + 1);
+    }
+  };
+  tenta([...base], 0);
+  return achados.length === 1 ? achados[0] : "";
+}
+
+function achaCnpj(texto, ignorar = []) {
+  const cnpjChave = cnpjDaChave(texto);
+  if (cnpjChave && !ignorar.includes(cnpjChave)) return cnpjChave;
   // em DANFE, o 1º CNPJ é do emitente; o do destinatário vem depois
   const corte = texto.search(/destinat[aá]rio|remetente/i);
   const regiao = corte > 0 ? texto.slice(0, corte) : texto;
   const D = "[\\dOolIBS]";
   const formatado = new RegExp(`(?<!\\d)${D}{2}\\s?[.,]\\s?${D}{3}\\s?[.,]\\s?${D}{3}\\s?[/\\\\|]\\s?${D}{4}\\s?[-–.]\\s?${D}{2}(?!\\d)`, "g");
   const solto = new RegExp(`(?<!\\d)${D}{2}\\s?[.,]?\\s?${D}{3}\\s?[.,]?\\s?${D}{3}\\s?[/\\\\|]?\\s?${D}{4}\\s?[-–.]?\\s?${D}{2}(?!\\d)`, "g");
-  const lista = (re) => [...regiao.matchAll(re)].map((m) => corrigeDigitos(m[0]).replace(/\D/g, "")).filter((d) => d.length === 14);
+  // CNPJ/CPF do cliente (consumidor, pagador, destinatário) não é o do fornecedor
+  const doCliente = (m) => /consumidor|cliente|pagador|sacado|destinat|cpf\.{2}/.test(norm(regiao.slice(Math.max(0, regiao.lastIndexOf("\n", m.index)), m.index)));
+  const lista = (re) => [...regiao.matchAll(re)].filter((m) => !doCliente(m)).map((m) => corrigeDigitos(m[0]).replace(/\D/g, "")).filter((d) => d.length === 14 && !ignorar.includes(d));
   const comPontuacao = lista(formatado);
   const sem = lista(solto);
   // chave de acesso de 44 dígitos: o CNPJ do emitente está nas posições 6..20
   const chave = achaChave(texto);
   const daChave = chave ? [chave.slice(6, 20)] : [];
   // preferência: com pontuação e dígitos verificadores válidos; depois qualquer válido; por fim o 1º com pontuação (OCR pode ter errado 1 dígito)
-  return comPontuacao.find(cnpjValido) || [...sem, ...daChave].find(cnpjValido) || comPontuacao[0] || "";
+  const valido = comPontuacao.find(cnpjValido) || [...sem, ...daChave].find(cnpjValido);
+  if (valido) return valido;
+  // 1 ou 2 caracteres lidos errados (T2.592.761/0001-E9): tenta consertar pelos dígitos verificadores
+  const tolerante = /(?<![\dA-Za-z])[\dA-Za-z]{2}\s?[.,]\s?[\dA-Za-z]{3}\s?[.,]\s?[\dA-Za-z]{3}\s?[/\\|]\s?[\dA-Za-z]{4}\s?[-–.]\s?[\dA-Za-z]{2}(?![\dA-Za-z])/g;
+  for (const m of regiao.matchAll(tolerante)) {
+    if (doCliente(m)) continue;
+    const c = cnpjConsertado(m[0].replace(/\s/g, ""));
+    if (c && !ignorar.includes(c)) return c;
+  }
+  return comPontuacao[0] || "";
 }
 
 function achaChave(texto) {
   for (const m of texto.matchAll(/(?:[\dOolIBS]{4}[\s.]?){10}[\dOolIBS]{4}/g)) {
     const d = corrigeDigitos(m[0]).replace(/\D/g, "");
     if (d.length === 44) return d;
+  }
+  // rótulo "CHAVE" + 44 caracteres onde o OCR errou 1 ou 2 (ex.: 8 virou R): só vale se o trecho do CNPJ e do AAMM estiver íntegro
+  for (const m of texto.matchAll(/chave[^\n\d]{0,25}((?:[\dA-Za-z]\s?){44})/gi)) {
+    const bruto = m[1].replace(/\s/g, "");
+    const d = corrigeDigitos(bruto);
+    if (/^\d{20}/.test(d)) return d.replace(/\D/g, "0");
   }
   return "";
 }
@@ -117,6 +169,18 @@ function achaData(texto, linhas) {
   return candidatos[0]?.iso || "";
 }
 
+// Vencimento de boleto/duplicata/fatura (o 1º que aparecer com data válida)
+function achaVencimento(linhas) {
+  for (let i = 0; i < linhas.length; i++) {
+    if (!/vencimento|venc\./.test(norm(linhas[i]))) continue;
+    for (const l of [linhas[i], linhas[i + 1] || ""]) {
+      const m = l.match(/(?<!\d)(\d{2})\s?[/.-]\s?(\d{2})\s?[/.-]\s?(\d{4})(?!\d)/);
+      if (m && dataValida(Number(m[3]), Number(m[2]), Number(m[1]))) return `${m[3]}-${m[2]}-${m[1]}`;
+    }
+  }
+  return "";
+}
+
 // ---------- total ----------
 const LINHA_TOTAL = /(total\s*(do\s*)?(pedido|conta|documento|servicos?|compra)|valor\s*(liquido|cobrado|da\s*nota|do\s*pagamento|pago|da\s*transacao|da\s*compra|da\s*fatura|a\s*recolher|dos\s*servicos)|^valor\b|^pagamento\b|importancia\s*de|quantia\s*de|\(=\)\s*valor|valor\s*total|total\s*(r\$|geral|a\s*pagar|da\s*nota|do\s*cupom|nota|liquido|final|pago)|valor\s*a\s*pagar|a\s*pagar|vl\.?\s*total|total\s*:|valor\s*do\s*documento|valor\s*cobrado|^total\b)/;
 const FORTE = /total\s*(do\s*)?(pedido|conta|documento|servicos?|compra)|valor\s*(liquido|cobrado|da\s*nota|da\s*transacao|da\s*compra|da\s*fatura|dos\s*servicos)|importancia\s*de|quantia\s*de|valor\s*total|a\s*pagar|total\s*geral|total\s*r\$|total\s*da\s*nota|total\s*do\s*cupom|total\s*liquido/;
@@ -140,13 +204,38 @@ function totalDanfe(linhas) {
 
 const ehChave = (l) => /(?:\d{4}\s){5,}\d{4}/.test(l.replace(/[^\d\s]/g, " "));
 
+// Conta de água/luz/gás (código de barras de arrecadação, 48 dígitos começando com 8): o valor está dentro do código
+function valorConcessionaria(linhas) {
+  for (const l of linhas) {
+    const d = corrigeDigitos(l).replace(/\D/g, "");
+    if (d.length !== 48 || d[0] !== "8" || !"67".includes(d[2])) continue;
+    const sem = [0, 12, 24, 36].map((i) => d.slice(i, i + 11)).join("");
+    return Number(sem.slice(4, 15)) / 100;
+  }
+  return 0;
+}
+
+// Linha digitável de boleto bancário (47 dígitos): fator de vencimento + valor nos 14 últimos
+function valorLinhaDigitavel(linhas) {
+  for (const l of linhas) {
+    const m = corrigeDigitos(l).match(/(\d{5})[.\s]?(\d{5})\s+(\d{5})[.\s]?(\d{6})\s+(\d{5})[.\s]?(\d{6})\s+(\d)\s+(\d{14})(?!\d)/);
+    if (m) {
+      const v = Number(m[8].slice(4)) / 100;
+      if (v > 0) return v;
+    }
+  }
+  return 0;
+}
+
 function achaTotal(linhas, itens) {
   const ln = linhas.map(norm);
   let achado = totalDanfe(linhas);
   if (achado) return achado;
+  achado = valorLinhaDigitavel(linhas);
+  if (achado) return achado;
   for (let i = ln.length - 1; i >= 0; i--) {
     const l = ln[i];
-    if (!LINHA_TOTAL.test(l) || /sub\s*total|tribut|aproximad|desconto|troco/.test(l)) continue;
+    if (!LINHA_TOTAL.test(l) || /sub\s*total|tribut|aproximad|desconto|troco|valor\s*pago|forma\s*(de\s*)?pag/.test(l)) continue;
     if (LINHA_NAO_TOTAL.test(l) && !FORTE.test(l)) continue;
     let vals = valoresDaLinha(linhas[i]);
     if (!vals.length && linhas[i + 1]) vals = valoresDaLinha(linhas[i + 1]); // valor na linha de baixo
@@ -157,6 +246,16 @@ function achaTotal(linhas, itens) {
   }
   // confere com a soma dos itens: se a soma bater com outro valor da nota, confia mais nela
   const soma = Math.round(itens.reduce((s, i) => s + (i.valor_total || 0), 0) * 100) / 100;
+  if (!achado) {
+    // dinheiro: total = valor pago - troco (útil quando o OCR perde a linha do total)
+    const iT = ln.findIndex((l) => /\btroco\b/.test(l));
+    const troco = iT >= 0 ? valoresDaLinha(linhas[iT]).pop() || 0 : 0;
+    if (troco > 0) {
+      const iP = ln.findIndex((l) => /(dinheiro|valor\s*pago)/.test(l));
+      const pago = iP >= 0 ? Math.max(0, ...valoresDaLinha(linhas[iP]), ...(valoresDaLinha(linhas[iP + 1] || "").length && iP + 1 !== iT ? valoresDaLinha(linhas[iP + 1]) : [])) : 0;
+      if (pago > troco) achado = Math.round((pago - troco) * 100) / 100;
+    }
+  }
   if (!achado) {
     // formas de pagamento costumam repetir o total
     for (let i = ln.length - 1; i >= 0; i--) {
@@ -174,6 +273,10 @@ function achaTotal(linhas, itens) {
     const dig = linhas.filter((l) => !ehChave(l) && /\d{5}[.\s]\d{5}/.test(l)).map((l) => l.replace(/\D/g, "")).find((d) => d.length === 47);
     if (dig) achado = Number(dig.slice(-10)) / 100;
   }
+  if (!achado) {
+    const v = valorConcessionaria(linhas);
+    if (v > 0) achado = v;
+  }
   if (!achado && soma > 0) achado = soma;
   if (!achado) {
     const todos = linhas.filter((l) => !/tribut|icms|pis|cofins/.test(norm(l)) && !ehChave(l) && !/\d{15,}/.test(l.replace(/\s/g, ""))).flatMap(valoresDaLinha).filter((v) => v < 10_000_000);
@@ -183,18 +286,37 @@ function achaTotal(linhas, itens) {
 }
 
 // ---------- itens ----------
-const PARAR_ITENS = /(valor\s*total|total\s*r\$|qtd\.?\s*total|quantidade\s*total|total\s*de\s*itens|subtotal|sub\s*total|forma\s*de\s*pag|valor\s*pago|troco|total\s*a\s*pagar)/;
+const PARAR_ITENS = /(valor\s*total|total\s*r\$|qtd\.?\s*total|quantidade\s*total|total\s*de\s*itens|subtotal|sub\s*total|forma\s*de\s*pag|valor\s*pago|troco|total\s*a\s*pagar|^\W*\(?[a-z]?o?tal\s*a\s*pagar|^\W*i?tens\s*:?\s*\d{1,3}\W*$|^\W*total\W*\d)/;
 const INICIO_ITENS = /(descri[cç][aã]o|codigo|c[oó]d\.?|item\s+.*(descri|produto)|produto)/i;
-const NAO_ITEM = /(cnpj|cpf|inscri|insc\.|\bie\b|danfe|nfc|nf-e|consumidor|chave|protocolo|serie|s[eé]rie|tribut|icms|total|troco|dinheiro|cart[aã]o|desconto|pagamento|www\.|http|tel[\s.:]|fone|endere|rua |av\.|avenida|bairro|cep|operador|caixa|cupom|via do|obrigad|volte|consulte|autoriza|emiss|recebi|recebemos|quantia|referente|importancia|reais\b|valor|\biss\b|retid|liquido|vencimento|referencia|consumo|beneficiario|instalacao|classe|servico\s*\d+\s*%|taxa de servico|gorjeta|\bpix\b)/i;
+const NAO_ITEM = /(cnpj|cpf|inscri|insc\.|\bie\b|danfe|nfc|nf-e|consumidor|chave|protocolo|serie|s[eé]rie|tribut|icms|total|troco|dinheiro|cart[aã]o|desconto|pagamento|www\.|http|tel[\s.:]|fone|endere|rua |av\.|avenida|bairro|cep|operador|caixa|cupom|via do|obrigad|volte|consulte|autoriza|emiss|recebi|recebemos|quantia|referente|importancia|reais\b|valor|\biss\b|retid|liquido|vencimento|referencia|consumo|beneficiario|instalacao|classe|servico\s*\d+\s*%|taxa de servico|gorjeta|\bpix\b|fonte|\btrib\b|ibpt|\bfed\b|\best\b)/i;
 
 function acentua(txt) {
   return txt.replace(/\s+/g, " ").trim();
 }
 
-const TOKEN_FINAL = /^(\d+(?:[.,]\d+)?|un|und|unid|kg|g|l|lt|pc|pct|cx|x|\*|r\$)$/i;
+const TOKEN_FINAL = /^(\d+(?:[.,]\d+)?|un|uni|und|unid|kg|g|l|lt|pc|pct|cx|x|\*|r\$)$/i;
+
+function parseLinhaQxP(original) {
+  const m = original.match(/^(.*?)\s*(\d+(?:[.,]\d+)?)[^\n\dxX]{0,5}[xX]\s*(\d+[.,]\d{2})\s*=?\s*(\d[\d.,]*)?/) || original.match(/^(.*?[A-Za-zÀ-ú])\s+(\d{1,3})[^\n\d]{1,8}(\d+[.,]\d{2})\s*=\s*(\d[\d.,]*)?/);
+  if (!m) return null;
+  const q = Number.parseFloat(m[2].replace(",", "."));
+  const u = paraNumero(m[3]);
+  if (!(q > 0 && u > 0)) return null;
+  const calc = Math.round(q * u * 100) / 100;
+  const lido = m[4] ? paraNumero(m[4]) : 0;
+  const desc = acentua(m[1].replace(/[|_~=]+/g, " "));
+  if (!/[A-Za-zÀ-ú]{3,}/.test(desc) || /[\][{}|]/.test(desc)) return null;
+  return { descricao: desc.slice(0, 140), quantidade: q, valor_total: lido && Math.abs(lido - calc) < 0.06 ? lido : calc, _quebra: true };
+}
 
 function parseLinhaItem(linha) {
-  const original = linha.trim();
+  let original = linha.trim();
+  if (!NAO_ITEM.test(semAcento(original)) && valoresDaLinha(original).length <= 1) {
+    const qxp = parseLinhaQxP(original);
+    if (qxp) return qxp;
+  }
+  if (!RE_DINHEIRO.test(original)) original = original.replace(/\s+(\d{1,3})\s(\d{2})\W{0,3}$/, "  $1,$2");
+  RE_DINHEIRO.lastIndex = 0;
   const valores = valoresDaLinha(original);
   if (!valores.length) return null;
   if (NAO_ITEM.test(semAcento(original))) return null;
@@ -205,9 +327,12 @@ function parseLinhaItem(linha) {
 
   // quantidade = total / unitário quando bate (aceita fracionado, ex.: 1,250 kg)
   let quantidade = 1;
-  const explicita = original.match(/(\d+(?:[.,]\d{1,3})?)\s*(?:un|und|unid|kg|g|l|lt|pc|pct|cx)?\s*[xX*]\s*\d+[.,]\d{2}/i);
+  const explicita = original.match(/(\d+(?:[.,]\d{1,3})?)\s*(?:un|uni|und|unid|kg|g|l|lt|pc|pct|cx)?\s*[xX*]\s*(\d+[.,]\d{2,3})(?!\d)/i);
   const qExp = explicita ? Number.parseFloat(explicita[1].replace(",", ".")) : 0;
-  if (unitario > 0 && qExp > 0 && Math.abs(qExp * unitario - total) < 0.1) {
+  const uExp = explicita ? Number.parseFloat(explicita[2].replace(",", ".")) : 0; // "1 UNI X 29,900": 3 casas
+  if (qExp > 0 && uExp > 0 && Math.abs(qExp * uExp - total) < 0.1) {
+    quantidade = qExp;
+  } else if (unitario > 0 && qExp > 0 && Math.abs(qExp * unitario - total) < 0.1) {
     quantidade = qExp;
   } else if (unitario > 0) {
     const q = total / unitario;
@@ -215,7 +340,7 @@ function parseLinhaItem(linha) {
   } else if (lider) {
     quantidade = Number(lider[1]);
   } else {
-    const qtd = original.match(/(\d+(?:[.,]\d{1,3})?)\s*(un|und|unid|kg|pc|pct|cx)\b/i);
+    const qtd = original.match(/(\d+(?:[.,]\d{1,3})?)\s*(un|uni|und|unid|kg|pc|pct|cx)\b/i);
     if (qtd) {
       const q = Number.parseFloat(qtd[1].replace(",", "."));
       if (q > 0 && q < 10000) quantidade = q;
@@ -230,6 +355,7 @@ function parseLinhaItem(linha) {
   while (tokens.length && TOKEN_FINAL.test(tokens[tokens.length - 1])) tokens.pop();
   const desc = tokens.join(" ");
   if (!/[A-Za-zÀ-ú]{3,}/.test(desc)) return { soloNumeros: true, quantidade, valor_total: total };
+  if ((desc.match(/[A-Za-zÀ-ú]/g) || []).length / desc.length < 0.65 || !/[A-Za-zÀ-ú]{4,}/.test(desc) || /[\][{}|]/.test(desc)) return null; // lixo de OCR ("A] ND BITIOSO4")
   return { descricao: desc.slice(0, 140), quantidade, valor_total: total };
 }
 
@@ -312,9 +438,25 @@ function achaItensDanfe(linhas) {
   return itens.filter((i) => i.valor_total > 0).map(({ _unit, ...resto }) => resto);
 }
 
+function achaItensConta(linhas) {
+  const ini = linhas.findIndex((l) => /^descri[cç][aã]o\W+valor/i.test(l.trim()));
+  if (ini < 0) return null;
+  const itens = [];
+  for (const l of linhas.slice(ini + 1)) {
+    if (/valor\s*aproximado|reten[cç]|tribut|^\W*total/i.test(semAcento(l))) break;
+    const m = l.trim().match(/^([A-ZÀ-Ú][A-ZÀ-Ú ]{2,30}?)\s*[/|:]?\s+(\d{1,3}(?:\.\d{3})*,\d{2})(?!\d)/);
+    if (!m || /^(consumo|comercial|residencial|industrial|publica)/i.test(semAcento(m[1]).trim())) continue;
+    itens.push({ descricao: tituloCase(m[1].trim()), quantidade: 1, valor_total: paraNumero(m[2]) });
+  }
+  return itens.length ? itens : null;
+}
+
 function achaItens(linhas) {
   const danfe = achaItensDanfe(linhas);
   if (danfe) return danfe.slice(0, 80);
+  const conta = achaItensConta(linhas);
+  if (conta) return conta;
+  if (/\b(nosso\s*n[uú]mero|linha\s*digit[aá]vel|ag[eê]ncia\s*\/\s*c[oó]digo)/i.test(semAcento(linhas.join(" "))) && /pagador|sacado/i.test(linhas.join(" "))) return []; // boleto bancário
   // delimita a região dos itens: depois do cabeçalho de colunas e antes do total
   let ini = linhas.findIndex((l) => INICIO_ITENS.test(l) && /(desc|prod)/i.test(semAcento(l)) && !/cnpj/i.test(l));
   ini = ini >= 0 ? ini + 1 : 0;
@@ -330,6 +472,12 @@ function achaItens(linhas) {
   let anterior = null; // descrição sem valor, esperando a linha "2 UN x 5,00 10,00"
   for (const l of regiao) {
     const r = parseLinhaItem(l);
+    if (!r && itens.length && itens[itens.length - 1]._quebra && !RE_DINHEIRO.test(l) && l.length < 40 && /^[A-Za-z0-9À-ú/,.\- ]{2,}$/.test(l) && !NAO_ITEM.test(semAcento(l)) && itens[itens.length - 1].descricao.split(" ").length < 8) {
+      RE_DINHEIRO.lastIndex = 0;
+      itens[itens.length - 1].descricao += " " + acentua(l); // descrição que quebrou em duas linhas
+      continue;
+    }
+    RE_DINHEIRO.lastIndex = 0;
     if (!r) {
       anterior = /[A-Za-zÀ-ú]{4,}/.test(l) && !NAO_ITEM.test(semAcento(l)) && l.length < 60 ? acentua(l) : null;
       continue;
@@ -346,12 +494,12 @@ function achaItens(linhas) {
     itens.push(r);
     anterior = null;
   }
-  return itens.filter((i) => i.valor_total > 0 && i.valor_total < 1_000_000).slice(0, 80);
+  return itens.filter((i) => i.valor_total > 0 && i.valor_total < 1_000_000).map(({ _quebra, ...resto }) => resto).slice(0, 80);
 }
 
 // ---------- fornecedor ----------
 const SUFIXO_EMPRESA = /\b(ltda|eireli|s\/?a|epp|me|mei|cia|comercio|comercial|distribuidora|atacad|supermerc|mercado|mercadinho|padaria|restaurante|acougue|hortifruti|loja|casa|center|empresa|industria|servicos|posto|farmacia|drogaria|panificadora|pescados|bebidas|frios|embalagens)\b/i;
-const NAO_NOME = /(cnpj|cpf|inscri|\bie\b|danfe|nfc-?e|nf-?e|documento\s*auxiliar|cupom|extrato|consumidor|fiscal|chave|\brua(?:\b|d[aeo]s?\b)|av\.|avenida|rodovia|bairro|cep\b|tel[\s.:]|fone|www\.|http|@|via\s*do|serie|n[º°o]\s*\d|data|emiss|recibo|fatura|boleto|recebi|recebemos|quantia|referente|importancia|reais\b|r\$|obrigad|volte|agradec|sempre|bem-?vindo|comanda|mesa\b)/i;
+const NAO_NOME = /(anterior|\batual\b|leitura|medido|matricula|inscricao|avisos|vencimento|cnpj|cpf|inscri|\bie\b|danfe|nfc-?e|nf-?e|documento\s*auxiliar|cupom|extrato|consumidor|fiscal|chave|\brua(?:\b|d[aeo]s?\b)|av\.|avenida|rodovia|bairro|cep\b|tel[\s.:]|fone|www\.|http|@|via\s*do|serie|n[º°o]\s*\d|data|emiss|recibo|fatura|boleto|recebi|recebemos|quantia|referente|importancia|reais\b|r\$|obrigad|volte|agradec|sempre|bem-?vindo|comanda|mesa\b)/i;
 
 const SIGLAS = new Set(["S/S", "S.A", "LTDA", "ME", "MEI", "EPP", "SA", "S/A", "EIRELI", "CIA", "II", "III", "IV", "BR", "CD"]);
 const MINUSCULAS = new Set(["de", "da", "do", "das", "dos", "e", "em"]);
@@ -398,11 +546,38 @@ function fornecedorPorRotulo(base) {
   return "";
 }
 
+function fornecedorPorBloco(linhas) {
+  for (let i = 0; i < linhas.length - 1; i++) {
+    if (!/identifica[cç][aã]o\s*do\s*estabelecimento/i.test(semAcento(linhas[i]))) continue;
+    const limpa = limpaNome(linhas[i + 1].replace(/^[\s\d./-]+/, ""));
+    if ((limpa.match(/[A-Za-zÀ-ú]/g) || []).length >= 4) return tituloCase(limpa).slice(0, 120);
+  }
+  return "";
+}
+
+function fornecedorAntesDoCnpj(linhas) {
+  for (const l of linhas) {
+    const m = l.match(/(?:^|\s)([A-ZÀ-Ú]{3,}(?:\s[A-ZÀ-Ú]{2,}){0,3})\s*[-–—:]\s*CNPJ\b/);
+    if (m && !/\b(rua|av|avenida|pagador|sacado|cliente)\b/i.test(m[1]) && /[A-Za-zÀ-ú]{3,}/.test(m[1])) return tituloCase(limpaNome(m[1])).slice(0, 120);
+  }
+  return "";
+}
+
+const CONCESSIONARIAS = ["cagepa", "energisa", "neoenergia", "compesa", "sabesp", "copasa", "embasa", "caern", "cemig", "enel", "equatorial", "copel", "celpe", "coelba", "cpfl", "ultragaz", "liquigas", "supergasbras"];
+
 function achaFornecedor(linhas, tipo = "") {
+  const achado = achaFornecedorBase(linhas, tipo);
+  const nTudo = linhas.map(norm).join("\n");
+  const conc = CONCESSIONARIAS.find((c) => new RegExp(`\\b${c}\\b`).test(nTudo));
+  if (conc && !norm(achado).includes(conc)) return conc.charAt(0).toUpperCase() + conc.slice(1);
+  return achado;
+}
+
+function achaFornecedorBase(linhas, tipo = "") {
   // DANFE: tudo depois de "DESTINATÁRIO" é o cliente (você), não o fornecedor
   const corte = linhas.findIndex((l, i) => i >= 3 && /^\s*(destinat[aá]rio|remetente|tomador|pagador|sacado)/i.test(semAcento(l)));
   const base = corte > 0 ? linhas.slice(0, corte) : linhas;
-  const rotulado = fornecedorPorRotulo(base);
+  const rotulado = fornecedorPorBloco(base) || fornecedorPorRotulo(base) || fornecedorAntesDoCnpj(linhas);
   if (rotulado) return rotulado;
   const rodape = tipo === "recibo" || tipo === "fatura" ? linhas.slice(-4) : [];
   const topo = [...base.slice(0, 12), ...rodape];
@@ -412,6 +587,8 @@ function achaFornecedor(linhas, tipo = "") {
     .map(({ seg, i }) => {
       const limpa = limpaNome(seg);
       const letras = (limpa.match(/[A-Za-zÀ-ú]/g) || []).length;
+      const vizinhas = norm(base.slice(i + 1, i + 4).join(" "));
+      if (/inscri[a-z]*\s*:|matricula|unidade consumidora|instalacao/.test(vizinhas) && /agua|energia|esgoto|saneamento|kwh|consumo|leitura/.test(norm(base.join(" ")))) return { limpa, pontos: -99 };
       if (letras < 4 || NAO_NOME.test(semAcento(seg).replace(/cnpj[:\s\d./-]*/i, ""))) return { limpa, pontos: -99 };
       if (/\d{5,}/.test(limpa)) return { limpa, pontos: -50 };
       if (!/[A-ZÀ-Ú]/.test(limpa)) return { limpa, pontos: -99 }; // tudo minúsculo: lixo do OCR
@@ -432,7 +609,7 @@ function achaFornecedor(linhas, tipo = "") {
 function achaTipo(texto) {
   const n = norm(texto).replace(/\s+/g, " ");
   if (/nfc-?e|documento auxiliar da nota fiscal (de )?consumidor|cupom fiscal|sat-?cf-?e|\bsat\b.*cupom|extrato n/.test(n)) return "cupom_fiscal";
-  if (/boleto|linha digitavel|vencimento|fatura|conta de (luz|agua|energia|gas|telefone)|nota de debito|codigo de barras.*\d{5}\.\d{5}/.test(n)) return "fatura";
+  if (/boleto|linha digitavel|vencimento|\bfatura\b|conta de (luz|agua|energia|gas|telefone)|saneamento|consumo de (agua|energia)|leitura anterior|pague com pix|qualidade da agua|historico de consumo|nota de debito|codigo de barras.*\d{5}\.\d{5}/.test(n)) return "fatura";
   if (/cupom nao fiscal|comanda|pedido n|mesa \d|comprovante de (pix|transferencia|deposito)|\bpix\b.*(enviado|realizado)|transferencia (realizada|enviada)/.test(n)) return "recibo";
   if (/comprovante de (pagamento|venda|transacao)|via do cliente|transacao autorizada|venda aprovada/.test(n)) return "recibo";
   if (/danfe|nf-?e\b|nota fiscal (eletronica|de servico)|nfs-?e/.test(n)) return "nota_fiscal";
@@ -532,14 +709,14 @@ export function detectaCategoria({ fornecedor = "", itens = [], texto = "", tipo
 }
 
 // ---------- principal ----------
-export function interpretarTexto(textoBruto) {
+export function interpretarTexto(textoBruto, { ignorarCnpjs = [] } = {}) {
   const texto = String(textoBruto || "")
     .replace(/\r/g, "")
     .replace(/(\d)[ \t]+([.,])(\d{2})(?!\d)/g, "$1$2$3")
     .replace(/(\d)([.,])[ \t]+(\d{2})(?!\d)/g, "$1$2$3");
   const linhas = texto.split("\n").map((l) => l.trim()).filter((l) => l.length > 1);
 
-  const cnpj = achaCnpj(texto);
+  const cnpj = achaCnpj(texto, ignorarCnpjs);
   const itens = achaItens(linhas);
   const valor_total = achaTotal(linhas, itens);
   const data = achaData(texto, linhas);
@@ -551,7 +728,9 @@ export function interpretarTexto(textoBruto) {
   // comprovante/cupom pago na hora (cartão, Pix, dinheiro) já nasce como "pago"; boleto/fatura nasce "não pago"
   const status_pagamento = ["credito", "debito", "pix", "dinheiro"].includes(forma_pagamento) && tipo !== "fatura" ? "pago" : "nao_pago";
 
+  const venc = achaVencimento(linhas);
   return {
+    ...(venc ? { observacoes: `Vencimento: ${venc.slice(8)}/${venc.slice(5, 7)}/${venc.slice(0, 4)}` } : {}),
     fornecedor,
     cnpj: cnpj ? formataCnpj(cnpj) : "",
     data,
@@ -563,6 +742,10 @@ export function interpretarTexto(textoBruto) {
     itens,
   };
 }
+
+const PALAVRAS_NOTA = /\b(total|valor|cnpj|descricao|quantidade|qtd|qtde|data|emissao|consumidor|nota|fiscal|pagamento|pagar|itens|codigo|unit|produto|cliente|operador|documento|troco|dinheiro|pix|cartao|credito|debito|vencimento|fatura|subtotal|desconto|endereco|pedido|chave|acesso|protocolo)\b/g;
+/** Quanto o texto do OCR parece uma nota de verdade (palavras de nota + valores). Foto girada gera texto sem sentido e nota baixa. */
+export const pontuaTexto = (texto) => 5 * (norm(texto).match(PALAVRAS_NOTA) || []).length + (String(texto).match(/\d+,\d{2}(?!\d)/g) || []).length;
 
 // quantos campos importantes foram achados (0 a 4): decide se vale tentar outra variante da imagem
 export const qualidade = (nota) => (nota.fornecedor ? 1 : 0) + (nota.valor_total > 0 ? 1 : 0) + (nota.data ? 1 : 0) + (nota.cnpj ? 1 : 0);
