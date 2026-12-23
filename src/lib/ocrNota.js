@@ -113,8 +113,17 @@ async function executarLeituraDaImagem(file, aoProgredir) {
         melhorPontos = pontos;
         melhorRotacao = rotacao;
       }
-      // Interrompe somente quando encontrou sinais claros de documento.
-      if (pontos >= 52 && leitura.confianca >= 45) break;
+      // Não encerra com um acerto fraco: fotos giradas podem gerar palavras
+      // e números plausíveis na orientação errada. Só aceita parada antecipada
+      // quando o parser encontrou vários campos com boa confiança.
+      const notaOrientacao = interpretarTexto(leitura.texto);
+      const camposFortes = [
+        notaOrientacao.fornecedor,
+        notaOrientacao.data,
+        notaOrientacao.cnpj,
+        notaOrientacao.valor_total,
+      ].filter(Boolean).length;
+      if (pontos >= 108 && leitura.confianca >= 62 && camposFortes >= 3) break;
     }
 
     // Faz o tratamento pesado apenas uma vez, na orientação escolhida.
