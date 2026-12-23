@@ -386,44 +386,59 @@ export async function lerNota(file, { onEtapa } = {}) {
       nota = r.nota;
       origem = r.origem;
     } else if (ehImagem) {
-      const r = await ocrImagem(file);
-      nota = r.nota;
-      origem = "ocr";
+      // A leitura avançada passa a ser a principal: avalia orientação, corrige
+      // inclinação/iluminação e compara várias versões da mesma imagem.
+      etapa("Analisando a orientação e a qualidade da imagem…");
+      let avancada = null;
+      try {
+        avancada = await lerNotaLocal(file, (progresso) => {
+          const p = Math.max(0, Math.min(1, Number(progresso) || 0));
+          const percentual = Math.round(p * 100);
+          const mensagem = p < 0.34
+            ? "Avaliando a orientação do documento…"
+            : p < 0.4
+              ? "Corrigindo inclinação e iluminação…"
+              : "Reconhecendo e conferindo os dados…";
+          etapa(`${mensagem} ${percentual}%`);
+        });
+      } catch (erroAvancado) {
+        console.warn("A leitura avançada não ficou disponível:", erroAvancado);
+      }
 
-      // Segunda análise somente quando a primeira leitura deixa campos importantes
-      // em branco ou tem baixa qualidade. Evita dobrar o tempo das leituras que já
-      // saíram boas e mantém o OCR principal como primeira opção.
+      nota = avancada?.nota || null;
+      origem = "ocr";
       const precisaConferir =
         !nota ||
         qualidade(nota) < 3 ||
         !nota.fornecedor ||
         !nota.valor_total ||
-        (nota.itens?.length === 0 && /produto|descri[cç]/i.test(r.texto || ""));
+        (nota.itens?.length === 0 && /produto|descri[cç]/i.test(avancada?.texto || ""));
 
+      // O caminho clássico permanece como segunda opinião para imagens difíceis.
       if (precisaConferir) {
         try {
-          etapa("Aprimorando a leitura e conferindo a orientação…");
-          const segunda = await lerNotaLocal(file, () => {});
-          if (segunda?.nota) {
-            if (!nota || qualidade(segunda.nota) > qualidade(nota)) {
-              nota = segunda.nota;
+          etapa("Executando uma leitura alternativa para conferir os campos…");
+          const alternativa = await ocrImagem(file);
+          if (alternativa?.nota) {
+            if (!nota || placar(alternativa.nota) > placar(nota)) {
+              nota = alternativa.nota;
             } else {
-              // Aproveita apenas os campos ausentes; não substitui valores já
-              // identificados pela primeira leitura sem evidência melhor.
+              // Completa apenas lacunas; nunca troca um dado já reconhecido por
+              // outro valor sem evidência superior.
               nota = {
                 ...nota,
-                fornecedor: nota.fornecedor || segunda.nota.fornecedor,
-                cnpj: nota.cnpj || segunda.nota.cnpj,
-                data: nota.data || segunda.nota.data,
-                valor_total: nota.valor_total || segunda.nota.valor_total,
-                categoria: !nota.categoria || nota.categoria === "outros" ? segunda.nota.categoria : nota.categoria,
-                tipo: nota.tipo || segunda.nota.tipo,
-                itens: nota.itens?.length ? nota.itens : segunda.nota.itens || [],
+                fornecedor: nota.fornecedor || alternativa.nota.fornecedor,
+                cnpj: nota.cnpj || alternativa.nota.cnpj,
+                data: nota.data || alternativa.nota.data,
+                valor_total: nota.valor_total || alternativa.nota.valor_total,
+                categoria: !nota.categoria || nota.categoria === "outros" ? alternativa.nota.categoria : nota.categoria,
+                tipo: nota.tipo || alternativa.nota.tipo,
+                itens: nota.itens?.length ? nota.itens : alternativa.nota.itens || [],
               };
             }
           }
-        } catch (erroSecundario) {
-          console.warn("A segunda análise de OCR não ficou disponível:", erroSecundario);
+        } catch (erroAlternativo) {
+          console.warn("A leitura alternativa não ficou disponível:", erroAlternativo);
         }
       }
     }
