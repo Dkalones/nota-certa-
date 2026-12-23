@@ -318,6 +318,16 @@ async function lerPdf(file) {
   canvas.height = vista.height;
   await pagina.render({ canvasContext: canvas.getContext("2d"), viewport: vista }).promise;
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  // PDFs escaneados seguem o mesmo caminho avançado das fotos; a leitura
+  // clássica fica como contingência se o parser avançado não encontrar dados.
+  try {
+    const avancada = await lerNotaLocal(blob, () => {});
+    if (avancada?.nota && qualidade(avancada.nota) >= 1) {
+      return { nota: avancada.nota, origem: "ocr" };
+    }
+  } catch (erroAvancado) {
+    console.warn("OCR avançado do PDF não disponível:", erroAvancado);
+  }
   const r = await ocrImagem(blob);
   return { nota: r.nota, origem: "ocr" };
 }
