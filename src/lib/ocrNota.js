@@ -1,6 +1,7 @@
 import {
   LADO_ORIENTACAO,
   abrirImagem,
+  desenhar,
   binarizarAdaptativo,
   copiar,
   limparRuido,
