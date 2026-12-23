@@ -31,6 +31,7 @@ const hoje = () => {
 export default function Escanear() {
   const [stage, setStage] = useState("escolher");
   const [etapa, setEtapa] = useState("");
+  const [progresso, setProgresso] = useState(0);
 
   useEffect(() => {
     preaquecer(); // baixa o motor de OCR enquanto você escolhe a foto
@@ -49,6 +50,8 @@ export default function Escanear() {
   const ler = async (file) => {
     if (!file) return;
     setErro("");
+    setEtapa("Preparando o documento…");
+    setProgresso(3);
     setStage("lendo");
 
     const tipo = (file.type === "application/pdf" || /\.pdf$/i.test(file.name || "")) ? "pdf" : "imagem";
@@ -63,7 +66,14 @@ export default function Escanear() {
     }
 
     try {
-      const { nota, origem, aprendeu } = await lerNota(file, { onEtapa: setEtapa });
+      const { nota, origem, aprendeu } = await lerNota(file, {
+        onEtapa: (mensagem) => {
+          setEtapa(mensagem);
+          const percentual = String(mensagem).match(/(\d{1,3})%/);
+          if (percentual) setProgresso(Math.min(100, Number(percentual[1])));
+          else if (/alternativa|conferir/i.test(mensagem)) setProgresso((atual) => Math.max(atual, 85));
+        },
+      });
       if (nota) {
         setCampos({ ...CAMPOS_VAZIOS, ...nota, data: nota.data || hoje() });
         if (origem === "ocr") setErro("Leitura automática concluída sem IA. Confira fornecedor, data, CNPJ, valor e itens antes de salvar.");
@@ -79,6 +89,7 @@ export default function Escanear() {
       setErro("Ocorreu um problema durante a leitura. O arquivo foi mantido; você pode preencher os dados manualmente ou tentar novamente.");
     } finally {
       setEtapa("");
+      setProgresso(0);
       setStage("revisar");
     }
   };
@@ -198,7 +209,7 @@ export default function Escanear() {
           <p className="font-display text-lg">Lendo a nota…</p>
           <p className="min-h-5 text-sm text-muted-foreground" aria-live="polite">{etapa || "Preparando o documento para leitura."}</p>
           <div className="mt-2 h-2 w-full max-w-xs overflow-hidden rounded-full bg-secondary" role="progressbar" aria-label="Leitura do documento em andamento">
-            <div className="h-full w-2/5 animate-pulse rounded-full bg-primary" />
+            <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${Math.max(3, progresso)}%` }} />
           </div>
           <p className="text-xs text-muted-foreground">O processamento acontece neste aparelho. Documentos maiores podem levar um pouco mais.</p>
         </div>
