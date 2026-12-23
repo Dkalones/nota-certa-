@@ -22,5 +22,7 @@ jobs:
           cache: npm
       - name: Instalar dependências
         run: npm ci
+      - name: Executar testes do parser
+        run: npm test
       - name: Validar compilação
         run: npm run build
