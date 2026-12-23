@@ -18,9 +18,9 @@ const PSM = { bloco: "6", coluna: "4", esparso: "11" };
 const pontuarLeitura = (texto, confianca = 0) => {
   const nota = interpretarTexto(texto);
   const itens = nota.itens?.length || 0;
-  const cnpj = String(nota.cnpj || "").replace(/\\D/g, "");
+  const cnpj = String(nota.cnpj || "").replace(/\D/g, "");
   const temCnpjValido = cnpj.length === 14 && cnpjValido(cnpj);
-  const temDataValida = /^\\d{4}-\\d{2}-\\d{2}$/.test(nota.data || "");
+  const temDataValida = /^\d{4}-\d{2}-\d{2}$/.test(nota.data || "");
   const temTotal = Number.isFinite(Number(nota.valor_total)) && Number(nota.valor_total) > 0;
   // Dá mais peso a dados estruturados plausíveis do que a volume bruto de texto.
   // Um CNPJ inválido ou um total ausente não deve fazer uma orientação ruim vencer.
