@@ -86,42 +86,60 @@ export async function lerTextoDaImagem(file, aoProgredir) {
   const worker = await carregarWorker();
   aoProgredirAtual = aoProgredir || null;
   try {
-    let melhorRotacao = 0, melhorPontos = -1;
+    // Primeiro identifica a orientação com imagens pequenas. Isso evita executar
+    // correção de sombras e inclinação quatro vezes em fotos grandes.
+    let melhorRotacao = 0;
+    let melhorPontos = -1;
     for (let indice = 0; indice < ROTACOES.length; indice += 1) {
       const rotacao = ROTACOES[indice];
-      faixa = { base: (indice / ROTACOES.length) * 0.28, tamanho: 0.28 / ROTACOES.length };
-      const leitura = await reconhecer(worker, prepararParaLeitura(img, rotacao, LADO_ORIENTACAO), PSM.bloco);
+      faixa = { base: (indice / ROTACOES.length) * 0.32, tamanho: 0.32 / ROTACOES.length };
+      const miniatura = desenhar(img, { lado: LADO_ORIENTACAO, rotacao });
+      const leitura = await reconhecer(worker, miniatura, PSM.bloco);
       const pontos = pontuarTexto(leitura.texto, leitura.confianca);
-      if (pontos > melhorPontos) { melhorPontos = pontos; melhorRotacao = rotacao; }
-      if (pontos > 48) break;
+      if (pontos > melhorPontos) {
+        melhorPontos = pontos;
+        melhorRotacao = rotacao;
+      }
+      // Interrompe somente quando encontrou sinais claros de documento.
+      if (pontos >= 52 && leitura.confianca >= 45) break;
     }
 
-    faixa = { base: 0.3, tamanho: 0.06 };
+    // Faz o tratamento pesado apenas uma vez, na orientação escolhida.
+    faixa = { base: 0.34, tamanho: 0.12 };
     const base = prepararParaLeitura(img, melhorRotacao);
     const binarizada = limparRuido(binarizarAdaptativo(copiar(base)));
     const variantes = [
-      { nome: "coluna", psm: PSM.coluna, canvas: base },
-      { nome: "bloco", psm: PSM.bloco, canvas: binarizada },
+      { nome: "contraste", psm: PSM.bloco, canvas: base },
+      { nome: "sombras-corrigidas", psm: PSM.coluna, canvas: base },
+      { nome: "preto-e-branco", psm: PSM.bloco, canvas: binarizada },
     ];
     const leituras = [];
     for (let indice = 0; indice < variantes.length; indice += 1) {
       const variante = variantes[indice];
-      faixa = { base: 0.38 + (indice / variantes.length) * 0.55, tamanho: 0.55 / variantes.length };
+      faixa = { base: 0.46 + (indice / variantes.length) * 0.5, tamanho: 0.5 / variantes.length };
       const leitura = await reconhecer(worker, variante.canvas, variante.psm);
-      leituras.push({ ...leitura, variante: variante.nome, pontos: pontuarTexto(leitura.texto, leitura.confianca) });
+      leituras.push({
+        ...leitura,
+        variante: variante.nome,
+        rotacao: melhorRotacao,
+        pontos: pontuarTexto(leitura.texto, leitura.confianca),
+      });
     }
-    if (Math.max(...leituras.map((item) => item.pontos)) < 60) {
-      faixa = { base: 0.86, tamanho: 0.06 };
-      const leitura = await reconhecer(worker, binarizada, PSM.coluna);
-      leituras.push({ ...leitura, variante: "coluna-limpa", pontos: pontuarTexto(leitura.texto, leitura.confianca) });
-    }
-    if (Math.max(...leituras.map((item) => item.pontos)) < 42) {
-      faixa = { base: 0.9, tamanho: 0.08 };
-      const leitura = await reconhecer(worker, binarizada, PSM.esparso);
-      leituras.push({ ...leitura, variante: "esparso", pontos: pontuarTexto(leitura.texto, leitura.confianca) });
+
+    // Para documentos com campos espalhados (especialmente boletos), tenta
+    // leitura esparsa somente se as três primeiras passadas forem fracas.
+    if (Math.max(...leituras.map((item) => item.pontos)) < 48) {
+      faixa = { base: 0.96, tamanho: 0.03 };
+      const leitura = await reconhecer(worker, base, PSM.esparso);
+      leituras.push({
+        ...leitura,
+        variante: "texto-esparso",
+        rotacao: melhorRotacao,
+        pontos: pontuarTexto(leitura.texto, leitura.confianca),
+      });
     }
     leituras.sort((a, b) => b.pontos - a.pontos);
-    return { leituras, melhor: leituras[0] };
+    return { leituras, melhor: leituras[0], rotacao: melhorRotacao };
   } finally {
     aoProgredirAtual = null;
     aoProgredir?.(1);
