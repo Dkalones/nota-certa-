@@ -1,6 +1,7 @@
 import { buscarHistorico } from "@/lib/db";
 import { cnpjValido, detectaCategoria, interpretarTexto, pontuaTexto, qualidade, tituloCase } from "@/lib/parseNota";
 import { lerNotaLocal } from "@/lib/lerNotaLocal";
+import { prepararLeitor } from "@/lib/ocrNota";
 
 // ---------------------------------------------------------------------------
 // Leitura de notas SEM IA:
@@ -201,7 +202,9 @@ function obterWorker() {
 /** Carrega motor + idioma em segundo plano (chame ao abrir a tela de escanear): a 1ª leitura deixa de esperar o download. */
 export function preaquecer() {
   if (typeof window === "undefined") return;
-  obterWorker().catch(() => {});
+  // Aquece o mesmo worker usado na leitura principal, sem criar um segundo
+  // motor Tesseract desnecessário antes de cada escaneamento.
+  prepararLeitor().catch(() => {});
 }
 
 async function reconhece(canvas, psm) {
