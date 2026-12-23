@@ -1,5 +1,6 @@
 import { buscarHistorico } from "@/lib/db";
 import { cnpjValido, detectaCategoria, interpretarTexto, pontuaTexto, qualidade, tituloCase } from "@/lib/parseNota";
+import { lerNotaLocal } from "@/lib/lerNotaLocal";
 
 // ---------------------------------------------------------------------------
 // Leitura de notas SEM IA:
@@ -388,6 +389,43 @@ export async function lerNota(file, { onEtapa } = {}) {
       const r = await ocrImagem(file);
       nota = r.nota;
       origem = "ocr";
+
+      // Segunda análise somente quando a primeira leitura deixa campos importantes
+      // em branco ou tem baixa qualidade. Evita dobrar o tempo das leituras que já
+      // saíram boas e mantém o OCR principal como primeira opção.
+      const precisaConferir =
+        !nota ||
+        qualidade(nota) < 3 ||
+        !nota.fornecedor ||
+        !nota.valor_total ||
+        (nota.itens?.length === 0 && /produto|descri[cç]/i.test(r.texto || ""));
+
+      if (precisaConferir) {
+        try {
+          etapa("Aprimorando a leitura e conferindo a orientação…");
+          const segunda = await lerNotaLocal(file, () => {});
+          if (segunda?.nota) {
+            if (!nota || qualidade(segunda.nota) > qualidade(nota)) {
+              nota = segunda.nota;
+            } else {
+              // Aproveita apenas os campos ausentes; não substitui valores já
+              // identificados pela primeira leitura sem evidência melhor.
+              nota = {
+                ...nota,
+                fornecedor: nota.fornecedor || segunda.nota.fornecedor,
+                cnpj: nota.cnpj || segunda.nota.cnpj,
+                data: nota.data || segunda.nota.data,
+                valor_total: nota.valor_total || segunda.nota.valor_total,
+                categoria: !nota.categoria || nota.categoria === "outros" ? segunda.nota.categoria : nota.categoria,
+                tipo: nota.tipo || segunda.nota.tipo,
+                itens: nota.itens?.length ? nota.itens : segunda.nota.itens || [],
+              };
+            }
+          }
+        } catch (erroSecundario) {
+          console.warn("A segunda análise de OCR não ficou disponível:", erroSecundario);
+        }
+      }
     }
   } catch (e) {
     console.warn("Leitura automática falhou:", e);
