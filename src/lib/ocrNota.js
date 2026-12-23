@@ -1,3 +1,4 @@
+import { interpretarTexto, qualidade } from "@/lib/parseNota";
 import {
   LADO_ORIENTACAO,
   abrirImagem,
@@ -10,6 +11,15 @@ import {
 
 const ROTACOES = [0, 90, 270, 180];
 const PSM = { bloco: "6", coluna: "4", esparso: "11" };
+
+// A pontuação combina sinais do documento com os campos que o parser realmente
+// conseguiu identificar. Assim, uma leitura longa e ruidosa não vence uma leitura
+// mais curta que encontrou fornecedor, data, CNPJ e total corretamente.
+const pontuarLeitura = (texto, confianca = 0) => {
+  const nota = interpretarTexto(texto);
+  const itens = nota.itens?.length || 0;
+  return pontuarTexto(texto, confianca) + qualidade(nota) * 18 + Math.min(itens, 10) * 2;
+};
 let workerPromessa = null;
 let aoProgredirAtual = null;
 let faixa = { base: 0, tamanho: 1 };
@@ -96,7 +106,7 @@ export async function lerTextoDaImagem(file, aoProgredir) {
       faixa = { base: (indice / ROTACOES.length) * 0.32, tamanho: 0.32 / ROTACOES.length };
       const miniatura = desenhar(img, { lado: LADO_ORIENTACAO, rotacao });
       const leitura = await reconhecer(worker, miniatura, PSM.bloco);
-      const pontos = pontuarTexto(leitura.texto, leitura.confianca);
+      const pontos = pontuarLeitura(leitura.texto, leitura.confianca);
       if (pontos > melhorPontos) {
         melhorPontos = pontos;
         melhorRotacao = rotacao;
@@ -108,28 +118,32 @@ export async function lerTextoDaImagem(file, aoProgredir) {
     // Faz o tratamento pesado apenas uma vez, na orientação escolhida.
     faixa = { base: 0.34, tamanho: 0.12 };
     const base = prepararParaLeitura(img, melhorRotacao);
-    const binarizada = limparRuido(binarizarAdaptativo(copiar(base)));
+    const binarizada = limparRuido(binarizarAdaptativo(copiar(base), 0.2));
+    const binarizadaForte = limparRuido(binarizarAdaptativo(copiar(base), 0.35));
     const variantes = [
       { nome: "contraste", psm: PSM.bloco, canvas: base },
       { nome: "sombras-corrigidas", psm: PSM.coluna, canvas: base },
       { nome: "preto-e-branco", psm: PSM.bloco, canvas: binarizada },
+      // Limiar mais forte pode recuperar letras em papel térmico muito claro
+      // ou fotografias com iluminação irregular.
+      { nome: "preto-e-branco-reforcado", psm: PSM.coluna, canvas: binarizadaForte },
     ];
     const leituras = [];
     for (let indice = 0; indice < variantes.length; indice += 1) {
       const variante = variantes[indice];
-      faixa = { base: 0.46 + (indice / variantes.length) * 0.5, tamanho: 0.5 / variantes.length };
+      faixa = { base: 0.40 + (indice / variantes.length) * 0.55, tamanho: 0.55 / variantes.length };
       const leitura = await reconhecer(worker, variante.canvas, variante.psm);
       leituras.push({
         ...leitura,
         variante: variante.nome,
         rotacao: melhorRotacao,
-        pontos: pontuarTexto(leitura.texto, leitura.confianca),
+        pontos: pontuarLeitura(leitura.texto, leitura.confianca),
       });
     }
 
     // Para documentos com campos espalhados (especialmente boletos), tenta
     // leitura esparsa somente se as três primeiras passadas forem fracas.
-    if (Math.max(...leituras.map((item) => item.pontos)) < 48) {
+    if (Math.max(...leituras.map((item) => item.pontos)) < 72) {
       faixa = { base: 0.96, tamanho: 0.03 };
       const leitura = await reconhecer(worker, base, PSM.esparso);
       leituras.push({
