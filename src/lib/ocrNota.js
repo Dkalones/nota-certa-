@@ -159,8 +159,8 @@ async function executarLeituraDaImagem(file, aoProgredir) {
     return { leituras, melhor: leituras[0], rotacao: melhorRotacao };
   } finally {
     aoProgredirAtual = null;
-    aoProgredir?.(1);
     img?.close?.();
+    try { aoProgredir?.(1); } catch { /* o callback visual não deve impedir a limpeza */ }
   }
 }
 let filaOCR = Promise.resolve();
