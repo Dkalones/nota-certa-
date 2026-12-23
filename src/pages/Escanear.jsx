@@ -190,7 +190,7 @@ export default function Escanear() {
           <p className="font-display text-lg">Lendo a nota…</p>
           <p className="min-h-5 text-sm text-muted-foreground" aria-live="polite">{etapa || "Preparando o documento para leitura."}</p>
           <div className="mt-2 h-2 w-full max-w-xs overflow-hidden rounded-full bg-secondary" role="progressbar" aria-label="Leitura do documento em andamento">
-            <div className="h-full w-2/5 animate-[loading_1.4s_ease-in-out_infinite] rounded-full bg-primary" />
+            <div className="h-full w-2/5 animate-pulse rounded-full bg-primary" />
           </div>
           <p className="text-xs text-muted-foreground">O processamento acontece neste aparelho. Documentos maiores podem levar um pouco mais.</p>
         </div>
