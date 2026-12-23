@@ -62,17 +62,25 @@ export default function Escanear() {
       return;
     }
 
-    const { nota, origem, aprendeu } = await lerNota(file, { onEtapa: setEtapa });
-    if (nota) {
-      setCampos({ ...CAMPOS_VAZIOS, ...nota, data: nota.data || hoje() });
-      if (origem === "ocr") setErro("Lido por OCR, sem IA: confira principalmente valor, data e fornecedor antes de salvar.");
-      else if (origem === "pdf") setErro("Dados lidos do texto do PDF. Confira antes de salvar.");
-      else if (aprendeu) setErro("");
-    } else {
+    try {
+      const { nota, origem, aprendeu } = await lerNota(file, { onEtapa: setEtapa });
+      if (nota) {
+        setCampos({ ...CAMPOS_VAZIOS, ...nota, data: nota.data || hoje() });
+        if (origem === "ocr") setErro("Leitura automática concluída sem IA. Confira fornecedor, data, CNPJ, valor e itens antes de salvar.");
+        else if (origem === "pdf") setErro("Dados lidos do texto do PDF. Confira antes de salvar.");
+        else if (aprendeu) setErro("");
+      } else {
+        setCampos({ ...CAMPOS_VAZIOS, data: hoje() });
+        setErro("Não foi possível ler o documento automaticamente. Preencha os dados abaixo.");
+      }
+    } catch (erroLeitura) {
+      console.error("Falha ao ler documento:", erroLeitura);
       setCampos({ ...CAMPOS_VAZIOS, data: hoje() });
-      setErro("Não foi possível ler o documento automaticamente. Preencha os dados abaixo.");
+      setErro("Ocorreu um problema durante a leitura. O arquivo foi mantido; você pode preencher os dados manualmente ou tentar novamente.");
+    } finally {
+      setEtapa("");
+      setStage("revisar");
     }
-    setStage("revisar");
   };
 
   const salvar = async (forcar = false) => {
