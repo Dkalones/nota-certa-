@@ -92,11 +92,13 @@ export const pontuarTexto = (texto, confianca = 0) => {
   return pistas * 5 + fortes + Math.min(linhas, 80) * 0.35 + Math.min(valores, 40) * 1.2 + Math.min(datas, 8) * 2 + confianca * 0.3;
 };
 
-export async function lerTextoDaImagem(file, aoProgredir) {
-  const img = await abrirImagem(file);
-  const worker = await carregarWorker();
+async function executarLeituraDaImagem(file, aoProgredir) {
   aoProgredirAtual = aoProgredir || null;
+  let img = null;
   try {
+    aoProgredir?.(0);
+    img = await abrirImagem(file);
+    const worker = await carregarWorker();
     // Primeiro identifica a orientação com imagens pequenas. Isso evita executar
     // correção de sombras e inclinação quatro vezes em fotos grandes.
     let melhorRotacao = 0;
@@ -158,6 +160,15 @@ export async function lerTextoDaImagem(file, aoProgredir) {
   } finally {
     aoProgredirAtual = null;
     aoProgredir?.(1);
-    img.close?.();
+    img?.close?.();
   }
+}
+let filaOCR = Promise.resolve();
+
+// O worker Tesseract é compartilhado. A fila evita que duas notas alterem
+// simultaneamente o PSM, o progresso e a imagem em processamento.
+export function lerTextoDaImagem(file, aoProgredir) {
+  const leitura = filaOCR.then(() => executarLeituraDaImagem(file, aoProgredir));
+  filaOCR = leitura.catch(() => {});
+  return leitura;
 }
