@@ -4,8 +4,8 @@ compatibility_date = "2026-12-29"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "nota-certa"
-database_id = "PREENCHER_COM_O_ID_DO_D1"
+database_name = "nota-certa-banco"
+database_id = "e0667a0c-f183-415d-99dd-bd7b829cfe01"
 migrations_dir = "migrations"
 
 [vars]
