@@ -45,10 +45,8 @@ export default function Layout({ onLogout }) {
     };
     window.addEventListener("nota-certa:d1-status", receberStatus);
     verificar();
-    const intervalo = window.setInterval(verificar, 45000);
     return () => {
       ativo = false;
-      window.clearInterval(intervalo);
       window.removeEventListener("nota-certa:d1-status", receberStatus);
     };
   }, []);
@@ -56,8 +54,11 @@ export default function Layout({ onLogout }) {
   const indicadorD1 = (
     <div className="flex items-center gap-2 px-3 py-2 text-xs" role="status" aria-live="polite">
       <span className={cn("h-2 w-2 shrink-0 rounded-full", conexaoD1 === "conectado" ? "bg-emerald-500" : conexaoD1 === "offline" ? "bg-destructive" : "animate-pulse bg-amber-500")} />
-      <span className={conexaoD1 === "conectado" ? "text-emerald-700 dark:text-emerald-400" : conexaoD1 === "offline" ? "text-destructive" : "text-muted-foreground"}>
+      <span className={conexaoD1 === "conectado" ? "hidden text-emerald-700 dark:text-emerald-400 sm:inline" : conexaoD1 === "offline" ? "hidden text-destructive sm:inline" : "hidden text-muted-foreground sm:inline"}>
         {conexaoD1 === "conectado" ? "Banco de dados conectado" : conexaoD1 === "offline" ? "Sem conexão com o banco" : "Verificando banco de dados…"}
+      </span>
+      <span className={cn("sm:hidden", conexaoD1 === "conectado" ? "text-emerald-700 dark:text-emerald-400" : conexaoD1 === "offline" ? "text-destructive" : "text-muted-foreground")}>
+        {conexaoD1 === "conectado" ? "D1 ok" : conexaoD1 === "offline" ? "D1 offline" : "D1…"}
       </span>
     </div>
   );
