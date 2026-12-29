@@ -9,5 +9,6 @@ database_id = "PREENCHER_COM_O_ID_DO_D1"
 migrations_dir = "migrations"
 
 [vars]
-ALLOWED_ORIGINS = "https://SEU-DOMINIO-VERCEL.vercel.app"
+# Troque pela URL de produção da Vercel; inclua previews apenas se realmente precisar.
+ALLOWED_ORIGINS = "https://SEU-PROJETO.vercel.app"
 ENVIRONMENT = "production"
