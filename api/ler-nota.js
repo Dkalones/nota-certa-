@@ -21,6 +21,27 @@ const schema = {
   required: ["fornecedor","cnpj","data","valor_total","categoria","tipo","forma_pagamento","itens","observacoes"]
 };
 
+function apenasDigitos(v) { return String(v || "").replace(/\\D/g, ""); }
+function cnpjValido(v) {
+  const n = apenasDigitos(v);
+  if (n.length !== 14 || /^([0-9])\\1{13}$/.test(n)) return false;
+  const dv = (base, pesos) => { const soma = base.split("").reduce((s, d, i) => s + Number(d) * pesos[i], 0); const r = soma % 11; return r < 2 ? 0 : 11 - r; };
+  const a = dv(n.slice(0, 12), [5,4,3,2,9,8,7,6,5,4,3,2]);
+  const b = dv(n.slice(0, 13), [6,5,4,3,2,9,8,7,6,5,4,3,2]);
+  return n[12] === String(a) && n[13] === String(b);
+}
+function separarFornecedorCnpj(fornecedor, cnpj) {
+  let nome = String(fornecedor || "").trim();
+  let numero = apenasDigitos(cnpj);
+  const achado = nome.match(/\\d{2}\\.?\\d{3}\\.?\\d{3}\\/?\\d{4}-?\\d{2}/);
+  if (!numero && achado) numero = apenasDigitos(achado[0]);
+  if (achado) nome = nome.replace(achado[0], " ");
+  // Remove identificadores de CNPJ que o modelo possa ter anexado ao nome.
+  nome = nome.replace(/\\bCNPJ\\b\\s*:?\\s*[\\d./-]+/gi, " ").replace(/[|•·]+/g, " ").replace(/\\s{2,}/g, " ").trim();
+  if (!cnpjValido(numero)) numero = "";
+  return { fornecedor: nome.slice(0,160), cnpj: numero };
+}
+
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
@@ -39,19 +60,34 @@ export default async function handler(req, res) {
       return res.status(413).json({ error: "A imagem ficou muito grande após a preparação. Tente uma foto mais leve." });
     }
 
-    const prompt = `Você é um leitor rigoroso de documentos fiscais brasileiros para um restaurante.
-Leia a imagem e extraia somente informações realmente visíveis.
-- fornecedor: razão social/nome do estabelecimento emissor, sem confundir com cliente.
-- cnpj: CNPJ do emissor, apenas números ou formato legível.
-- data: data de emissão no formato YYYY-MM-DD. Não use data de vencimento ou pagamento.
-- valor_total: total final da compra, como número decimal em reais. Não confunda subtotal, troco, desconto ou valor pago com o total.
-- itens: produtos/serviços discriminados, quantidade e valor total da linha. Não invente itens nem complete valores ausentes.
-- categoria: escolha a melhor categoria pelo conjunto de itens; use "outros" se não houver evidência.
-- tipo: nota_fiscal, cupom_fiscal, recibo ou fatura.
-- forma_pagamento: credito, debito, pix, dinheiro, boleto ou outro.
-Se um campo não estiver legível, use string vazia ou zero. Não deduza CNPJ, datas, preços ou quantidades. Responda somente no JSON solicitado.`;
+    const prompt = `Você é um extrator de dados fiscais brasileiros. Analise a imagem como um documento contábil, não como texto livre. Extraia apenas os campos do JSON e não escreva explicações.
 
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+REGRAS DE IDENTIFICAÇÃO:
+1) FORNECEDOR: copie somente a razão social/nome do EMITENTE/fornecedor. Não inclua CNPJ, CPF, endereço, IE, nome do cliente ou texto vizinho. Se nome e CNPJ estiverem na mesma linha, separe-os: nome vai em fornecedor e os 14 dígitos vão em cnpj.
+2) CNPJ: capture exclusivamente o CNPJ do emitente (14 dígitos). Remova pontuação. Nunca junte os dígitos ao nome. Valide quantidade de dígitos e dígitos verificadores; se houver dúvida, devolva vazio.
+3) DATA: use emissão/saída da nota, não vencimento, pagamento ou data de consulta. Formato YYYY-MM-DD.
+4) VALOR_TOTAL: use o valor final da operação/nota (por exemplo, VALOR TOTAL DA NOTA, TOTAL R$ ou total do cupom). Não use subtotal, total de itens, troco, valor recebido ou parcela. Leia os centavos com atenção.
+5) ITENS: percorra a tabela linha por linha. Para cada produto real, copie a descrição impressa sem completar palavras apagadas; quantidade numérica; valor_total da linha (total do item, não preço unitário). Não transforme código, NCM, CFOP, impostos, descontos, parcelas ou formas de pagamento em produtos. Não omita linhas legíveis. Se descrição/quantidade/total não puder ser lido com segurança, não invente: use texto parcial legível e zero no campo numérico incerto.
+6) CATEGORIA: escolha pela natureza predominante dos produtos comprados. Se houver itens de grupos diferentes, use a categoria predominante; se não for possível determinar, outros.
+7) TIPO: identifique nota_fiscal, cupom_fiscal, recibo ou fatura pela estrutura do documento.
+8) PAGAMENTO: só informe forma se estiver explicitamente indicada. Não deduza pela aparência.
+9) OBSERVAÇÕES: deixe vazio salvo informação operacional realmente útil que não caiba nos outros campos.
+
+LEITURA VISUAL:
+- Amplie mentalmente linhas pequenas e áreas de itens; use alinhamento das colunas para distinguir descrição, quantidade e valores.
+- Papel térmico apagado: preserve apenas caracteres identificáveis. Não complete por plausibilidade.
+- Valores brasileiros usam vírgula decimal e ponto de milhar; converta corretamente para número decimal.
+- Ignore dados do destinatário/comprador ao preencher fornecedor e CNPJ.
+- Se houver mais de um CNPJ, escolha o do emitente identificado no cabeçalho.
+
+CONTROLE DE QUALIDADE:
+- Não confunda CNPJ com nome empresarial, nem junte campos que aparecem lado a lado.
+- Não crie itens, quantidades, datas, preços ou CNPJ.
+- Campo não visível/ilegível: string vazia, zero ou lista vazia conforme o tipo.
+- Faça uma conferência final: fornecedor sem dígitos de CNPJ; CNPJ com 14 dígitos; total da nota coerente com o documento; itens com valores de linha.
+`;
+
+    const controller = new AbortController();\n    const timeout = setTimeout(() => controller.abort(), 25000);\n    let response;\n    try { response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
