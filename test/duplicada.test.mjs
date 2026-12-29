@@ -1,6 +1,6 @@
 // node test/duplicada.test.mjs
 import assert from "node:assert/strict";
-import { ehMesmaCompra, naturezaDoTipo } from "../src/lib/db.js";
+import { ehMesmaCompra, naturezaDoTipo } from "../src/lib/db-utils.js";
 const danfe = { cnpj: "12.345.678/0001-99", fornecedor: "Soluções em Tecnologia LTDA", data: "2026-12-17", valor_total: 225, tipo: "nota_fiscal" };
 const comp = { cnpj: "12.345.678/0001-99", fornecedor: "Solucoes em Tecnologia LTDA", data: "2026-12-17", valor_total: 225, tipo: "recibo" };
 assert.ok(ehMesmaCompra(danfe, comp));
