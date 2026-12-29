@@ -42,7 +42,7 @@ export async function sairNotaCerta() {
 }
 
 export const verificarConexaoD1 = async () => {
-  await request("/notas");
+  await request("/notas?mes=0000-00");
   return true;
 };
 
