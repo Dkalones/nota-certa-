@@ -105,7 +105,7 @@ CONTROLE DE QUALIDADE:
           responseSchema: schema
         }
       })
-    });
+    }); } finally { clearTimeout(timeout); }
 
     const payload = await response.json();
     if (!response.ok) {
@@ -124,17 +124,17 @@ CONTROLE DE QUALIDADE:
     const allowedTypes = new Set(schema.properties.tipo.enum);
     const allowedPayments = new Set(schema.properties.forma_pagamento.enum);
     return res.status(200).json({ nota: {
-      fornecedor: String(nota.fornecedor || "").slice(0,160),
-      cnpj: String(nota.cnpj || "").slice(0,24),
+      fornecedor: identificacao.fornecedor,
+      cnpj: identificacao.cnpj,
       data: dataIso,
       valor_total: Number.isFinite(Number(nota.valor_total)) ? Number(nota.valor_total) : 0,
       categoria: allowedCategories.has(nota.categoria) ? nota.categoria : "outros",
       tipo: allowedTypes.has(nota.tipo) ? nota.tipo : "nota_fiscal",
       forma_pagamento: allowedPayments.has(nota.forma_pagamento) ? nota.forma_pagamento : "outro",
       itens: Array.isArray(nota.itens) ? nota.itens.slice(0,150).map((item) => ({
-        descricao: String(item.descricao || "").slice(0,200),
-        quantidade: Number(item.quantidade) || 0,
-        valor_total: Number(item.valor_total) || 0
+        descricao: String(item.descricao || "").trim().slice(0,200),
+        quantidade: Number.isFinite(Number(item.quantidade)) ? Number(item.quantidade) : 0,
+        valor_total: Number.isFinite(Number(item.valor_total)) ? Number(item.valor_total) : 0
       })) : [],
       observacoes: String(nota.observacoes || "").slice(0,1000)
     } });
