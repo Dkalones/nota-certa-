@@ -202,7 +202,11 @@ function obterWorker() {
 /** Carrega motor + idioma em segundo plano (chame ao abrir a tela de escanear): a 1ª leitura deixa de esperar o download. */
 export function preaquecer() {
   if (typeof window === "undefined") return;
-  // Mantém o motor local preparado apenas como contingência se a IA ficar indisponível.
+  // Safari no iPhone/iPad tem limites de memória mais apertados. Evita iniciar
+  // o motor pesado antes da foto; ele será carregado somente se a IA precisar.
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent || "")
+    || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (ios) return;
   prepararLeitor().catch(() => {});
 }
 
@@ -410,6 +414,50 @@ async function fallbackOCR(file) {
   return nota;
 }
 
+async function gerarImagemAlternativa(file) {
+  try {
+    const origem = await carregaBitmap(file);
+    const escala = Math.min(1, 2600 / Math.max(origem.width, origem.height), Math.sqrt(6_000_000 / (origem.width * origem.height)));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(origem.width * escala));
+    canvas.height = Math.max(1, Math.round(origem.height * escala));
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(origem, 0, 0, canvas.width, canvas.height);
+
+    // Segunda versão: escala de cinza com contraste moderado. Não usa limiar
+    // agressivo para não apagar letras finas de impressoras térmicas.
+    const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const hist = new Uint32Array(256);
+    const cinza = new Uint8Array(canvas.width * canvas.height);
+    for (let i = 0, p = 0; i < frame.data.length; i += 4, p += 1) {
+      const v = Math.round(frame.data[i] * 0.299 + frame.data[i + 1] * 0.587 + frame.data[i + 2] * 0.114);
+      cinza[p] = v;
+      hist[v] += 1;
+    }
+    const total = cinza.length;
+    let acumulado = 0, baixo = 0, alto = 255;
+    for (let i = 0; i < 256; i += 1) { acumulado += hist[i]; if (acumulado >= total * 0.025) { baixo = i; break; } }
+    acumulado = 0;
+    for (let i = 255; i >= 0; i -= 1) { acumulado += hist[i]; if (acumulado >= total * 0.02) { alto = i; break; } }
+    const faixa = Math.max(48, alto - baixo);
+    for (let p = 0, i = 0; p < cinza.length; p += 1, i += 4) {
+      const v = Math.max(0, Math.min(255, ((cinza[p] - baixo) * 255) / faixa));
+      frame.data[i] = frame.data[i + 1] = frame.data[i + 2] = Math.round(v);
+      frame.data[i + 3] = 255;
+    }
+    ctx.putImageData(frame, 0, 0);
+    return await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+  } catch (erro) {
+    console.warn("Não foi possível gerar uma versão alternativa da foto:", erro);
+    return null;
+  }
+}
+
 async function lerImagemComGemini(file) {
   let imagem = file;
   try {
@@ -493,11 +541,25 @@ export async function lerNota(file, { onEtapa } = {}) {
         // item), faz uma segunda leitura local e conserva o resultado mais completo.
         const leituraIncompleta = qualidade(nota) < 3 || !nota.fornecedor || !(Number(nota.valor_total) > 0) || !(nota.itens || []).length;
         if (leituraIncompleta) {
-          etapa("Conferindo a foto com uma segunda leitura…");
-          const alternativa = await fallbackOCR(file);
-          if (alternativa && placar(alternativa) > placar(nota)) {
-            nota = alternativa;
-            origem = "ocr";
+          // Antes do OCR clássico, tenta novamente com contraste melhorado.
+          // Isso costuma recuperar letras fracas, sombras e papel térmico no iPhone.
+          etapa("Melhorando contraste e tentando outra leitura…");
+          const imagemAlternativa = await gerarImagemAlternativa(file);
+          if (imagemAlternativa?.size) {
+            try {
+              const notaAlternativa = await lerImagemComGemini(imagemAlternativa);
+              if (notaAlternativa && placar(notaAlternativa) > placar(nota)) nota = notaAlternativa;
+            } catch (erroAlternativa) {
+              console.warn("Segunda leitura por imagem alternativa falhou:", erroAlternativa);
+            }
+          }
+          if (qualidade(nota) < 3 || !nota.fornecedor || !(Number(nota.valor_total) > 0) || !(nota.itens || []).length) {
+            etapa("Conferindo os dados com o leitor local…");
+            const alternativa = await fallbackOCR(file);
+            if (alternativa && placar(alternativa) > placar(nota)) {
+              nota = alternativa;
+              origem = "ocr";
+            }
           }
         }
       } catch (erroIA) {
