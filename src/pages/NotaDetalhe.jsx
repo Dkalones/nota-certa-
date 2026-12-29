@@ -75,13 +75,7 @@ export default function NotaDetalhe() {
     }
   };
 
-  if (isLoading || !campos) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
+  if (isLoading || !campos) return <LoadingState label="Abrindo os dados da nota…" />;
 
   return (
     <div className="mx-auto w-full max-w-5xl px-5 pt-8 md:px-10 md:pt-12">
