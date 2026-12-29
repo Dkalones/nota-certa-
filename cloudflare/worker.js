@@ -112,9 +112,7 @@ export default {
       return withCors(request, env, { ok: true, token: await createSession(env.SESSION_SECRET), expires_in: SESSION_SECONDS });
     }
 
-    if (!await validSession(request, env)) {
-      return withCors(request, env, { ok: false, error: "Sessão inválida ou expirada." }, 401);
-    }
+    // Acesso público: o aplicativo não exige login nem token de sessão.
     if (!env.DB) return withCors(request, env, { ok: false, error: "Binding D1 DB não configurado." }, 503);
 
     try {
