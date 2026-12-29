@@ -1,6 +1,14 @@
-# API D1 do Nota Certa — preparação
+# Nota Certa — preparação Cloudflare D1
 
-Esta pasta adiciona uma API Cloudflare Worker protegida por token e o esquema D1. A interface atual ainda usa IndexedDB; a troca do adaptador do frontend e a migração automática dos dados locais devem ser feitas numa etapa seguinte, depois de criar o D1 e configurar o Worker.
+Esta pasta contém a fundação da API remota: esquema D1, Worker e autenticação por uma senha compartilhada da equipe.
+
+## Estado atual
+
+- D1: esquema de notas e anexos criado.
+- Worker: rotas CRUD de notas e arquivos.
+- Autenticação: senha compartilhada validada no servidor; sessão assinada HMAC com validade de 7 dias.
+- Frontend: **ainda usa IndexedDB**. A tela de login, o cliente HTTP e a migração automática ainda precisam ser integrados antes de habilitar o D1 no aplicativo.
+- Anexos: armazenamento temporário no D1 limitado a 1 MiB por arquivo. Para PDFs/fotos maiores, mover binários para R2 e manter metadados no D1.
 
 ## 1. Criar o banco
 
@@ -10,51 +18,48 @@ No diretório `cloudflare`:
 npx wrangler d1 create nota-certa
 ```
 
-Copie o `database_id` retornado para `wrangler.toml`, substituindo `PREENCHER_COM_O_ID_DO_D1`.
+Copie o `database_id` retornado para `wrangler.toml`.
 
-## 2. Aplicar o esquema
+## 2. Aplicar a migração
 
 ```bash
 npx wrangler d1 migrations apply nota-certa --remote
 ```
 
-## 3. Configurar o token
+## 3. Configurar a senha compartilhada
 
-Gere um token aleatório forte e configure-o como secret (não o coloque no Git):
+Defina uma senha forte, conhecida apenas pela equipe, como secret do Worker:
 
 ```bash
-npx wrangler secret put API_TOKEN
+npx wrangler secret put APP_PASSWORD
 ```
 
-Configure `ALLOWED_ORIGINS` em `wrangler.toml` com a URL real de produção e, se necessário, a URL de preview. Não use `*` em produção.
+Depois gere um segredo aleatório independente para assinar sessões:
 
-## 4. Publicar
+```bash
+openssl rand -base64 48
+npx wrangler secret put SESSION_SECRET
+```
+
+Cole o valor gerado quando o Wrangler solicitar. Nunca coloque a senha ou o segredo em arquivos versionados, no frontend, em variáveis `VITE_*` ou em mensagens públicas.
+
+## 4. Configurar a origem permitida
+
+Edite `ALLOWED_ORIGINS` em `wrangler.toml` para a URL exata do projeto na Vercel. Não use `*` em produção.
+
+## 5. Publicar o Worker
 
 ```bash
 npx wrangler deploy
 ```
 
-A URL publicada será usada como endpoint da aplicação. A interface ainda não está apontada para ela nesta etapa.
+Teste `GET /health`. Depois, o endpoint de login será `POST /api/auth/login` com JSON `{"password":"..." }`. A resposta contém um token de sessão temporário; as demais rotas exigem `Authorization: Bearer <token>`.
 
-## Rotas
+## Segurança e limites
 
-- `GET /health` — verificação simples.
-- `GET /api/notas?mes=AAAA-MM` — lista notas.
-- `GET /api/notas/:id` — consulta nota.
-- `POST /api/notas` — cria/atualiza nota por ID (idempotente).
-- `DELETE /api/notas/:id` — remove nota e anexo associado.
-- `POST /api/arquivos`, `GET /api/arquivos/:id`, `DELETE /api/arquivos/:id` — anexos.
-
-Todas as rotas `/api/*` exigem `Authorization: Bearer <API_TOKEN>`. O token deve ser fornecido em tempo de execução por um mecanismo seguro; não grave um segredo permanente em variáveis `VITE_*`, pois elas são incorporadas ao JavaScript público.
-
-## Limite de anexos
-
-Por enquanto, anexos são aceitos até 1 MiB e armazenados como Data URL em D1. Para fotos/PDFs maiores, a solução de produção é R2 para binários e D1 para metadados. Não aumente o limite sem avaliar limites de linha e tamanho de resposta do D1.
-
-## Próxima etapa obrigatória antes de produção
-
-1. Definir como o app autentica os usuários (contas individuais ou uma senha compartilhada do espaço).
-2. Implementar no frontend a autenticação e o cliente HTTP.
-3. Migrar notas e anexos do IndexedDB para D1 sem apagar a cópia local; validar contagens e amostras.
-4. Testar CRUD, concorrência, CORS, anexos e build.
-5. Só então habilitar o banco remoto como fonte principal.
+- A senha compartilhada nunca é enviada ao D1 nem armazenada no código.
+- O Worker emite tokens HMAC SHA-256 com expiração de 7 dias.
+- A equipe compartilha o mesmo espaço de dados: todos os usuários autenticados veem as mesmas notas.
+- Trocar a senha exige atualizar o secret `APP_PASSWORD`; sessões já emitidas continuam válidas até expirarem. Para invalidá-las imediatamente, troque também `SESSION_SECRET`.
+- Antes de produção, adicionar limitação de tentativas de login (ex.: Cloudflare rate limiting), conectar o frontend, implementar migração local com validação e testar todos os fluxos.
+- D1 não é armazenamento ideal de imagens/PDFs grandes; use R2 para os binários.
