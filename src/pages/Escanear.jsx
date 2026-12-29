@@ -211,7 +211,14 @@ export default function Escanear() {
           <div className="mt-2 h-2 w-full max-w-xs overflow-hidden rounded-full bg-secondary" role="progressbar" aria-label="Leitura do documento em andamento">
             <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${Math.max(3, progresso)}%` }} />
           </div>
-          <p className="text-xs text-muted-foreground">A foto está sendo analisada pela IA. Se necessário, o leitor local entra como alternativa.</p>
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground">
+            <span className={progresso >= 12 ? "font-medium text-primary" : ""}>Preparação</span>
+            <span aria-hidden="true">·</span>
+            <span className={progresso >= 38 ? "font-medium text-primary" : ""}>Leitura inteligente</span>
+            <span aria-hidden="true">·</span>
+            <span className={progresso >= 88 ? "font-medium text-primary" : ""}>Conferência</span>
+          </div>
+          <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">Estamos priorizando a leitura por IA para reconhecer os dados e os itens. O OCR local só será acionado se o serviço de IA estiver indisponível.</p>
         </div>
       )}
 
