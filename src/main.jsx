@@ -35,4 +35,9 @@ createRoot(document.getElementById("root")).render(
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+  window.addEventListener("load", () => {
+    import("@/lib/db").then(({ sincronizarNotasLocais }) =>
+      sincronizarNotasLocais().catch((error) => console.error("Falha ao sincronizar notas:", error))
+    );
+  });
 }
