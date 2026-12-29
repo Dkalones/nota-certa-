@@ -1,0 +1,13 @@
+name = "nota-certa-api"
+main = "worker.js"
+compatibility_date = "2026-12-29"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nota-certa"
+database_id = "PREENCHER_COM_O_ID_DO_D1"
+migrations_dir = "migrations"
+
+[vars]
+ALLOWED_ORIGINS = "https://SEU-DOMINIO-VERCEL.vercel.app"
+ENVIRONMENT = "production"
