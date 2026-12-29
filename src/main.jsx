@@ -5,6 +5,7 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 
 import Layout from "@/components/Layout";
 import Login from "@/components/Login";
+import { LoadingState } from "@/components/LoadingState";
 import Home from "@/pages/Home";
 import Escanear from "@/pages/Escanear";
 import NotaDetalhe from "@/pages/NotaDetalhe";
@@ -57,7 +58,7 @@ function App() {
   }, [auth.authenticated]);
 
   if (auth.loading) {
-    return <main className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">Verificando acesso seguro…</main>;
+    return <main className="min-h-screen bg-background"><LoadingState label="Verificando acesso seguro…" /></main>;
   }
   if (!auth.authenticated) return <Login onSuccess={entrar} />;
 
