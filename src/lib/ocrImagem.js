@@ -1,6 +1,6 @@
 // Preparo da foto para o Tesseract, só com processamento clássico (sem IA).
-export const LADO_ORIENTACAO = 1300;
-const LADO_LEITURA = 2600;
+export const LADO_ORIENTACAO = 1100;
+const LADO_LEITURA = 2200;
 
 const novo = (w, h) => {
   const c = document.createElement("canvas");
