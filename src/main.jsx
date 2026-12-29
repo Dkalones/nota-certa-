@@ -1,23 +1,26 @@
-import { StrictMode } from "react";
+import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 
 import Layout from "@/components/Layout";
+import Login from "@/components/Login";
 import Home from "@/pages/Home";
 import Escanear from "@/pages/Escanear";
 import NotaDetalhe from "@/pages/NotaDetalhe";
 import Resumo from "@/pages/Resumo";
 import Itens from "@/pages/Itens";
 import { sincronizarNotasLocais } from "@/lib/db";
+import { sairNotaCerta, verificarSessao } from "@/lib/cloud";
+import { NotFound } from "@/components/NotFound";
 import "./index.css";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 0, refetchOnWindowFocus: false } } });
 
-function AppRoutes() {
+function AppRoutes({ onLogout }) {
   return (
     <Routes>
-      <Route element={<Layout />}>
+      <Route element={<Layout onLogout={onLogout} />}>
         <Route path="/" element={<Home />} />
         <Route path="/itens" element={<Itens />} />
         <Route path="/resumo" element={<Resumo />} />
@@ -29,19 +32,42 @@ function AppRoutes() {
   );
 }
 
-import { NotFound } from "@/components/NotFound";
+function App() {
+  const [auth, setAuth] = useState({ loading: true, authenticated: false });
+
+  useEffect(() => {
+    let ativo = true;
+    verificarSessao()
+      .then((authenticated) => { if (ativo) setAuth({ loading: false, authenticated }); })
+      .catch(() => { if (ativo) setAuth({ loading: false, authenticated: false }); });
+    return () => { ativo = false; };
+  }, []);
+
+  const entrar = () => setAuth({ loading: false, authenticated: true });
+  const sair = async () => {
+    await sairNotaCerta();
+    queryClient.clear();
+    setAuth({ loading: false, authenticated: false });
+  };
+
+  useEffect(() => {
+    if (auth.authenticated && import.meta.env.PROD) {
+      sincronizarNotasLocais().catch((error) => console.error("Falha ao sincronizar notas locais:", error));
+    }
+  }, [auth.authenticated]);
+
+  if (auth.loading) {
+    return <main className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">Verificando acesso seguro…</main>;
+  }
+  if (!auth.authenticated) return <Login onSuccess={entrar} />;
+
+  return <BrowserRouter><AppRoutes onLogout={sair} /></BrowserRouter>;
+}
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter><AppRoutes /></BrowserRouter>
+      <App />
     </QueryClientProvider>
   </StrictMode>,
 );
-
-if ("serviceWorker" in navigator && import.meta.env.PROD) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
-  window.addEventListener("load", () => {
-    sincronizarNotasLocais().catch((error) => console.error("Falha ao sincronizar notas:", error));
-  });
-}
