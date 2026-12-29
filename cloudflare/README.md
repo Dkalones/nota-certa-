@@ -4,10 +4,11 @@ Esta pasta contém a fundação da API remota: esquema D1, Worker e autenticaç�
 
 ## Estado atual
 
-- D1: esquema de notas e anexos criado.
+- D1: banco existente `nota-certa-banco` vinculado à configuração; tabelas `notas` e `arquivos` e índices iniciais já aplicados no banco remoto.
 - Worker: rotas CRUD de notas e arquivos.
 - Autenticação: senha compartilhada validada no servidor; sessão assinada HMAC com validade de 7 dias.
-- Frontend: **ainda usa IndexedDB**. A tela de login, o cliente HTTP e a migração automática ainda precisam ser integrados antes de habilitar o D1 no aplicativo.
+- Frontend: **ainda usa IndexedDB** para persistência. A conexão autenticada com o Worker e a migração automática ainda precisam ser integradas antes de habilitar o D1 no aplicativo.
+- IA de leitura: endpoint serverless `api/ler-nota.js` usa `GEMINI_API_KEY` no servidor Vercel e o modelo `gemini-3.5-flash-lite` para analisar fotos. O OCR local continua como alternativa quando a IA não consegue extrair fornecedor e valor.
 - Anexos: armazenamento temporário no D1 limitado a 1 MiB por arquivo. Para PDFs/fotos maiores, mover binários para R2 e manter metadados no D1.
 
 ## 1. Criar o banco
@@ -26,7 +27,7 @@ Copie o `database_id` retornado para `wrangler.toml`.
 npx wrangler d1 migrations apply nota-certa --remote
 ```
 
-## 3. Configurar a senha compartilhada
+## 2. Configurar a leitura Gemini na Vercel\n\nNo projeto Vercel, configure `GEMINI_API_KEY` como variável de ambiente nos ambientes Preview e Production e faça um novo deploy. A chave é lida apenas por `api/ler-nota.js`; não use prefixo `VITE_` e não a coloque no código do navegador. Opcionalmente, defina `GEMINI_MODEL` para selecionar outro modelo compatível com `generateContent`.\n\n## 3. Configurar a senha compartilhada
 
 Defina uma senha forte, conhecida apenas pela equipe, como secret do Worker:
 
