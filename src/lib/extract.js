@@ -413,7 +413,7 @@ async function fallbackOCR(file) {
 async function lerImagemComGemini(file) {
   let imagem = file;
   try {
-    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const bitmap = await carregaBitmap(file);
     // Preserva mais detalhes de impressão térmica e textos pequenos sem enviar fotos enormes.
     const escala = Math.min(1, 2600 / Math.max(bitmap.width, bitmap.height), Math.sqrt(10_000_000 / (bitmap.width * bitmap.height)));
     const canvas = document.createElement("canvas");
@@ -425,7 +425,6 @@ async function lerImagemComGemini(file) {
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close?.();
     const comprimida = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
     if (comprimida && comprimida.size > 0) imagem = comprimida;
   } catch {}
