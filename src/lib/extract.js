@@ -414,21 +414,37 @@ async function lerImagemComGemini(file) {
   let imagem = file;
   try {
     const bitmap = await carregaBitmap(file);
-    // Preserva mais detalhes de impressão térmica e textos pequenos sem enviar fotos enormes.
-    const escala = Math.min(1, 2600 / Math.max(bitmap.width, bitmap.height), Math.sqrt(10_000_000 / (bitmap.width * bitmap.height)));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * escala));
-    canvas.height = Math.max(1, Math.round(bitmap.height * escala));
-    const ctx = canvas.getContext("2d", { alpha: false });
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const comprimida = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+    // iPhones podem produzir HEIC/JPEG de alta resolução. Normaliza sempre para
+    // JPEG e comprime em etapas para não exceder o limite do endpoint/base64.
+    let largura = bitmap.width;
+    let altura = bitmap.height;
+    let comprimida = null;
+    for (let tentativa = 0; tentativa < 5; tentativa += 1) {
+      const escala = Math.min(1, 2600 / Math.max(largura, altura), Math.sqrt(8_000_000 / (largura * altura)));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(largura * escala));
+      canvas.height = Math.max(1, Math.round(altura * escala));
+      const ctx = canvas.getContext("2d", { alpha: false });
+      if (!ctx) throw new Error("Este navegador não conseguiu preparar a foto.");
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const qualidadeJpeg = [0.88, 0.82, 0.76, 0.70, 0.64][tentativa];
+      comprimida = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", qualidadeJpeg));
+      if (comprimida && comprimida.size > 0 && comprimida.size <= 2.4 * 1024 * 1024) break;
+      largura *= 0.82;
+      altura *= 0.82;
+    }
+    bitmap.close?.();
     if (comprimida && comprimida.size > 0) imagem = comprimida;
-  } catch {}
-  if (imagem.size > 3 * 1024 * 1024) throw new Error("Imagem acima de 3 MiB. Reduza a foto e tente novamente.");
+  } catch (erro) {
+    console.warn("Não foi possível converter a foto para JPEG antes da leitura:", erro);
+    // Se o iOS não conseguir decodificar HEIC, o OCR local ainda tentará abrir
+    // o arquivo original e devolverá uma mensagem de falha legível se não conseguir.
+  }
+  if (imagem.size > 3 * 1024 * 1024) throw new Error("Imagem acima de 3 MiB. Tente fotografar o documento novamente.");
   const dataUrl = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ""));
@@ -471,6 +487,19 @@ export async function lerNota(file, { onEtapa } = {}) {
         nota = await lerImagemComGemini(file);
         if (!nota) throw new Error("A IA não retornou dados para esta imagem.");
         origem = "gemini";
+
+        // Em fotos de iPhone, o arquivo pode estar muito comprimido, com reflexo
+        // ou perspectiva. Se a IA não identificar os campos essenciais (ou nenhum
+        // item), faz uma segunda leitura local e conserva o resultado mais completo.
+        const leituraIncompleta = qualidade(nota) < 3 || !nota.fornecedor || !(Number(nota.valor_total) > 0) || !(nota.itens || []).length;
+        if (leituraIncompleta) {
+          etapa("Conferindo a foto com uma segunda leitura…");
+          const alternativa = await fallbackOCR(file);
+          if (alternativa && placar(alternativa) > placar(nota)) {
+            nota = alternativa;
+            origem = "ocr";
+          }
+        }
       } catch (erroIA) {
         if (!iaIndisponivel(erroIA)) throw erroIA;
         console.warn("Gemini indisponível; usando OCR local como contingência:", erroIA);
