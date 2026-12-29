@@ -126,9 +126,10 @@ export async function salvarArquivo(file) {
   if (!pequeno) {
     console.warn("Anexo acima de 700 KiB: será necessário armazenamento de arquivos (R2) para compartilhá-lo entre dispositivos.");
   } else if (erroNuvem) {
-    // Mantém o comportamento offline: se o D1 falhar, o arquivo local pode
-    // ser usado e a tela informa que ele ainda não está compartilhado.
-    console.warn("Anexo mantido apenas neste aparelho; falha ao enviar ao D1.", erroNuvem);
+    // Não deixa o usuário acreditar que o anexo está compartilhado quando
+    // ele foi guardado somente no cache local.
+    console.error("Anexo salvo localmente, mas não foi sincronizado com o D1.", erroNuvem);
+    throw new Error("O arquivo ficou guardado apenas neste aparelho porque não foi possível sincronizá-lo com o banco. Verifique a conexão e tente novamente.");
   }
 
   return id;
