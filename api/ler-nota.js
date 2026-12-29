@@ -1,3 +1,5 @@
+export const config = { api: { bodyParser: { sizeLimit: "4mb" } } };
+
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 
