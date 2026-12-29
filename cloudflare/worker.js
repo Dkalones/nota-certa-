@@ -1,5 +1,6 @@
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
-const MAX_FILE_BYTES = 1024 * 1024;
+const MAX_FILE_BYTES = 700 * 1024;
+const loginAttempts = new Map();
 const SESSION_SECONDS = 60 * 60 * 24 * 7;
 
 function response(data, status = 200, headers = {}) {
@@ -98,10 +99,16 @@ export default {
       if (!env.APP_PASSWORD || !env.SESSION_SECRET) {
         return withCors(request, env, { ok: false, error: "Autenticação ainda não configurada no servidor." }, 503);
       }
+      const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+      const now = Date.now();
+      const attempts = (loginAttempts.get(ip) || []).filter((time) => now - time < 60_000);
+      if (attempts.length >= 8) return withCors(request, env, { ok: false, error: "Muitas tentativas. Aguarde um minuto e tente novamente." }, 429);
       const body = await request.json().catch(() => ({}));
       if (!safeEqual(body.password || "", env.APP_PASSWORD)) {
+        attempts.push(now); loginAttempts.set(ip, attempts);
         return withCors(request, env, { ok: false, error: "Senha incorreta." }, 401);
       }
+      loginAttempts.delete(ip);
       return withCors(request, env, { ok: true, token: await createSession(env.SESSION_SECRET), expires_in: SESSION_SECONDS });
     }
 
