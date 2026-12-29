@@ -97,7 +97,7 @@ export default {
 
     // Todas as rotas de dados são privadas: somente o proxy server-side da Vercel possui API_TOKEN.
     if (url.pathname.startsWith("/api/")) {
-      const bearer = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+      const bearer = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       const apiToken = request.headers.get("x-api-token") || bearer;
       if (!env.API_TOKEN || !safeEqual(apiToken, env.API_TOKEN)) {
         return withCors(request, env, { ok: false, error: "Acesso não autorizado." }, 401);
