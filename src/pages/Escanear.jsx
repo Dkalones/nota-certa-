@@ -59,9 +59,12 @@ export default function Escanear() {
     let arquivoId = "";
     try {
       setArquivoStatus("Enviando arquivo para o banco de dados…");
-      arquivoId = await salvarArquivo(file);
+      const salvo = await salvarArquivo(file);
+      arquivoId = salvo.id;
       setArquivo({ id: arquivoId, tipo });
-      setArquivoStatus("Arquivo salvo e sincronizado com o banco de dados.");
+      setArquivoStatus(salvo.sincronizado
+        ? "Arquivo salvo e sincronizado com o banco de dados."
+        : "Arquivo grande demais para o banco: ficou salvo apenas neste aparelho.");
     } catch (erroArquivo) {
       setErro(erroArquivo?.message || "Não foi possível salvar o arquivo no banco de dados.");
       setArquivoStatus("");
