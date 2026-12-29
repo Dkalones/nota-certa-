@@ -78,6 +78,7 @@ export default function Escanear() {
         setCampos({ ...CAMPOS_VAZIOS, ...nota, data: nota.data || hoje() });
         if (origem === "ocr") setErro("Leitura automática concluída sem IA. Confira fornecedor, data, CNPJ, valor e itens antes de salvar.");
         else if (origem === "pdf") setErro("Dados lidos do texto do PDF. Confira antes de salvar.");
+        else if (origem === "gemini" || origem === "gemini+ocr") setErro("Leitura inteligente concluída pelo Gemini. Confira os dados e os itens antes de salvar.");
         else if (aprendeu) setErro("");
       } else {
         setCampos({ ...CAMPOS_VAZIOS, data: hoje() });
@@ -139,7 +140,7 @@ export default function Escanear() {
       <p className="text-[11px] uppercase tracking-[0.22em] text-muted-foreground">Escanear</p>
       <h1 className="mt-2 font-display text-3xl tracking-tight md:text-4xl">Nova nota na base</h1>
       <p className="mt-2 max-w-xl text-sm text-muted-foreground">
-        Fotografe a nota fiscal, o cupom ou o recibo. O app lê os dados e guarda tudo neste aparelho, na base do mês.
+        Fotografe a nota fiscal, o cupom ou o recibo. A IA identifica fornecedor, CNPJ, data, valor e itens para você revisar antes de salvar.
       </p>
 
       {stage === "escolher" && (
@@ -211,7 +212,7 @@ export default function Escanear() {
           <div className="mt-2 h-2 w-full max-w-xs overflow-hidden rounded-full bg-secondary" role="progressbar" aria-label="Leitura do documento em andamento">
             <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${Math.max(3, progresso)}%` }} />
           </div>
-          <p className="text-xs text-muted-foreground">O processamento acontece neste aparelho. Documentos maiores podem levar um pouco mais.</p>
+          <p className="text-xs text-muted-foreground">A foto está sendo analisada pela IA. Se necessário, o leitor local entra como alternativa.</p>
         </div>
       )}
 
