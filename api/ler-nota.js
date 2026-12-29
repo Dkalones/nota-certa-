@@ -24,7 +24,7 @@ export default async function handler(req, res) {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ error: "Método não permitido." });
   }
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.chaveapigemini || process.env.GEMINI_API_KEY;
   if (!apiKey) return res.status(503).json({ error: "A leitura por IA ainda não está configurada no servidor." });
 
   try {
