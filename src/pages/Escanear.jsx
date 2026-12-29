@@ -78,7 +78,6 @@ export default function Escanear() {
         setCampos({ ...CAMPOS_VAZIOS, ...nota, data: nota.data || hoje() });
         if (origem === "ocr") setErro("Leitura automática concluída sem IA. Confira fornecedor, data, CNPJ, valor e itens antes de salvar.");
         else if (origem === "pdf") setErro("Dados lidos do texto do PDF. Confira antes de salvar.");
-        else if (origem === "gemini" || origem === "gemini+ocr") setErro("Leitura inteligente concluída pelo Gemini. Confira os dados e os itens antes de salvar.");
         else if (aprendeu) setErro("");
       } else {
         setCampos({ ...CAMPOS_VAZIOS, data: hoje() });
