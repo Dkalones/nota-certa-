@@ -29,9 +29,9 @@ export default function NotaImagem({ arquivoId, fileType = "imagem", file = null
       alive = false;
       if (objeto) URL.revokeObjectURL(objeto);
     };
-  }, [arquivoId]);
+  }, [arquivoId, file]);
 
-  if (!arquivoId) {
+  if (!arquivoId && !file) {
     return (
       <div className="flex h-full min-h-[280px] items-center justify-center rounded-xl border border-dashed border-border bg-secondary/40 p-6 text-center text-sm text-muted-foreground">
         Nenhum arquivo digitalizado anexado.
