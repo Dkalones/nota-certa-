@@ -12,6 +12,7 @@ import { brl, currentMonthKey, monthLabel, shiftMonth } from "@/lib/format";
 import { baixarResumoPdf } from "@/lib/pdfResumo";
 import { baixarPlanilhaCsv } from "@/lib/planilhaCsv";
 import { cn } from "@/lib/utils";
+import { SkeletonCards } from "@/components/LoadingState";
 
 export default function ResumoDoMes() {
   const [month, setMonth] = useState(currentMonthKey);
