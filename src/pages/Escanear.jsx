@@ -40,6 +40,7 @@ export default function Escanear() {
   const [campos, setCampos] = useState(CAMPOS_VAZIOS);
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
+  const [arquivoStatus, setArquivoStatus] = useState("");
   const [duplicada, setDuplicada] = useState(null);
 
   const cameraRef = useRef(null);
