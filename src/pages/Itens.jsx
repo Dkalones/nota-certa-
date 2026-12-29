@@ -20,6 +20,7 @@ import {
   statusLabel,
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { LoadingState, SkeletonLine } from "@/components/LoadingState";
 
 const semAcento = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const qtd = (n) => (Number.isInteger(Number(n)) ? Number(n) : Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 }));
@@ -201,7 +202,7 @@ export default function Itens() {
 
       <div className="mt-4">
         {isLoading ? (
-          <div className="flex justify-center py-16"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+          <div className="space-y-3 rounded-2xl border border-border/70 bg-card p-5" role="status" aria-label="Carregando notas e itens">{[0, 1, 2, 3].map((key) => <div key={key} className="flex items-center gap-3 py-2"><SkeletonLine className="h-10 w-10 rounded-xl" /><div className="flex-1 space-y-2"><SkeletonLine className="h-3 w-1/2" /><SkeletonLine className="h-2.5 w-1/3" /></div><SkeletonLine className="h-4 w-20 rounded-md" /></div>)}</div>
         ) : filtradas.length === 0 ? (
           <div className="flex flex-col items-center gap-3 rounded-2xl border border-border/70 bg-card px-6 py-14 text-center">
             <span className="flex h-11 w-11 items-center justify-center rounded-full bg-secondary text-muted-foreground"><ShoppingBasket className="h-5 w-5" strokeWidth={1.6} /></span>
