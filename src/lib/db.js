@@ -57,6 +57,11 @@ export async function obterNota(id) {
   return nota || null;
 }
 
+export async function buscarDuplicada(dados) {
+  const notas = await listarNotasNuvem();
+  return notas.find((nota) => ehMesmaCompra(nota, dados)) || null;
+}
+
 export async function criarNota(dados) {
   const nota = { ...dados, id: uid(), criado_em: new Date().toISOString() };
   await salvarNotaNuvem(nota);
