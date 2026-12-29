@@ -34,17 +34,27 @@ async function carregaBitmap(file) {
       });
     }
   }
-  const w = fonte.naturalWidth || fonte.width;
-  const h = fonte.naturalHeight || fonte.height;
-  // limite por lado e por total de pixels (iOS estoura canvas acima de ~16 MP); recibo é alto e estreito, então não dá para encolher demais
-  const k = Math.min(1, 4200 / Math.max(w, h), Math.sqrt(12_000_000 / (w * h)));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(w * k));
-  canvas.height = Math.max(1, Math.round(h * k));
-  canvas.getContext("2d").drawImage(fonte, 0, 0, canvas.width, canvas.height);
-  fonte.close?.();
-  liberar();
-  return canvas;
+  try {
+    const w = fonte.naturalWidth || fonte.width;
+    const h = fonte.naturalHeight || fonte.height;
+    // Fotos atuais de iPhone podem ter 24–48 MP. Mantém resolução suficiente
+    // para letras pequenas, mas reduz o pico de memória em Safari/iOS.
+    const k = Math.min(1, 3800 / Math.max(w, h), Math.sqrt(8_000_000 / (w * h)));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(w * k));
+    canvas.height = Math.max(1, Math.round(h * k));
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) throw new Error("O navegador não conseguiu preparar a imagem.");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(fonte, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  } finally {
+    fonte.close?.();
+    liberar();
+  }
 }
 
 function desenha(bmp, alvoCurto) {
@@ -53,7 +63,7 @@ function desenha(bmp, alvoCurto) {
   const maior = Math.max(bmp.width, bmp.height);
   const menor = Math.min(bmp.width, bmp.height);
   let escala = Math.min(3, Math.max(0.25, alvoCurto / menor));
-  escala = Math.min(escala, 4200 / maior, Math.sqrt(9_000_000 / (bmp.width * bmp.height)));
+  escala = Math.min(escala, 4200 / maior, Math.sqrt(6_500_000 / (bmp.width * bmp.height)));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bmp.width * escala);
   canvas.height = Math.round(bmp.height * escala);
@@ -111,7 +121,7 @@ function varianteContraste(bmp) {
 
 // Variante B: binarização adaptativa (resolve sombra e papel térmico desigual)
 function varianteBinaria(bmp) {
-  const canvas = desenha(bmp, 2400);
+  const canvas = desenha(bmp, 2200);
   const g = paraCinza(canvas);
   const { width: w, height: h } = canvas;
   const integral = new Float64Array((w + 1) * (h + 1));
