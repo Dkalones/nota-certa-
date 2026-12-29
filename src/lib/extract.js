@@ -413,14 +413,20 @@ async function fallbackOCR(file) {
 async function lerImagemComGemini(file) {
   let imagem = file;
   try {
-    const bitmap = await createImageBitmap(file);
-    const escala = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    // Preserva mais detalhes de impressão térmica e textos pequenos sem enviar fotos enormes.
+    const escala = Math.min(1, 2600 / Math.max(bitmap.width, bitmap.height), Math.sqrt(10_000_000 / (bitmap.width * bitmap.height)));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(bitmap.width * escala));
     canvas.height = Math.max(1, Math.round(bitmap.height * escala));
-    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const ctx = canvas.getContext("2d", { alpha: false });
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     bitmap.close?.();
-    const comprimida = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.84));
+    const comprimida = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
     if (comprimida && comprimida.size > 0) imagem = comprimida;
   } catch {}
   if (imagem.size > 3 * 1024 * 1024) throw new Error("Imagem acima de 3 MiB. Reduza a foto e tente novamente.");
@@ -461,7 +467,7 @@ export async function lerNota(file, { onEtapa } = {}) {
       nota = r.nota;
       origem = r.origem;
     } else if (ehImagem) {
-      etapa("Enviando a foto para a leitura inteligente do Gemini…");
+      etapa("Analisando a imagem com Gemini — identificando dados e itens…");
       try {
         nota = await lerImagemComGemini(file);
         if (!nota) throw new Error("A IA não retornou dados para esta imagem.");
@@ -469,7 +475,7 @@ export async function lerNota(file, { onEtapa } = {}) {
       } catch (erroIA) {
         if (!iaIndisponivel(erroIA)) throw erroIA;
         console.warn("Gemini indisponível; usando OCR local como contingência:", erroIA);
-        etapa("IA indisponível. Ativando leitura OCR de emergência…");
+        etapa("Gemini indisponível. Ativando OCR local de contingência…");
         nota = await fallbackOCR(file);
         origem = nota ? "ocr" : null;
       }
@@ -480,7 +486,7 @@ export async function lerNota(file, { onEtapa } = {}) {
 
   if (!nota || (!nota.fornecedor && !nota.valor_total && !nota.cnpj)) return { nota: null, origem: null, aprendeu: false };
   nota.itens = (nota.itens || []).map(({ descricao, quantidade, valor_total }) => ({ descricao, quantidade, valor_total }));
-  etapa("Conferindo fornecedor e categoria…");
+  etapa("Conferindo fornecedor, CNPJ, valores e categoria…");
   const { nota: refinada, aprendeu } = await refina(nota);
   return { nota: refinada, origem, aprendeu };
 }
