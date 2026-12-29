@@ -1,5 +1,6 @@
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
 const MAX_FILE_BYTES = 1024 * 1024;
+const SESSION_SECONDS = 60 * 60 * 24 * 7;
 
 function response(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...headers } });
@@ -16,13 +17,45 @@ function cors(request, env) {
     "vary": "Origin",
   };
 }
-function authorized(request, env) {
-  const expected = env.API_TOKEN;
-  const actual = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
-  return Boolean(expected && actual && actual === expected);
-}
 function withCors(request, env, data, status = 200) {
   return response(data, status, cors(request, env));
+}
+function b64url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+function fromB64url(value) {
+  const base = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(base + "=".repeat((4 - (base.length % 4)) % 4));
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}
+async function sign(value, secret) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return b64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value))));
+}
+function safeEqual(a, b) {
+  const x = new TextEncoder().encode(String(a));
+  const y = new TextEncoder().encode(String(b));
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] || 0) ^ (y[i] || 0);
+  return diff === 0;
+}
+async function createSession(secret) {
+  const payload = b64url(new TextEncoder().encode(JSON.stringify({ sub: "shared-team", exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS })));
+  const body = "v1." + payload;
+  return body + "." + await sign(body, secret);
+}
+async function validSession(request, env) {
+  const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  const parts = token.split(".");
+  if (parts.length !== 3 || parts[0] !== "v1") return false;
+  const expected = await sign(parts[0] + "." + parts[1], env.SESSION_SECRET || "");
+  if (!safeEqual(parts[2], expected)) return false;
+  try {
+    const payload = JSON.parse(new TextDecoder().decode(fromB64url(parts[1])));
+    return payload.sub === "shared-team" && Number(payload.exp) > Math.floor(Date.now() / 1000);
+  } catch { return false; }
 }
 function cleanNote(input) {
   const n = input || {};
@@ -60,7 +93,21 @@ export default {
     if (url.pathname === "/health" && request.method === "GET") {
       return withCors(request, env, { ok: true, service: "nota-certa-d1" });
     }
-    if (!authorized(request, env)) return withCors(request, env, { ok: false, error: "Acesso não autorizado." }, 401);
+
+    if (url.pathname === "/api/auth/login" && request.method === "POST") {
+      if (!env.APP_PASSWORD || !env.SESSION_SECRET) {
+        return withCors(request, env, { ok: false, error: "Autenticação ainda não configurada no servidor." }, 503);
+      }
+      const body = await request.json().catch(() => ({}));
+      if (!safeEqual(body.password || "", env.APP_PASSWORD)) {
+        return withCors(request, env, { ok: false, error: "Senha incorreta." }, 401);
+      }
+      return withCors(request, env, { ok: true, token: await createSession(env.SESSION_SECRET), expires_in: SESSION_SECONDS });
+    }
+
+    if (!await validSession(request, env)) {
+      return withCors(request, env, { ok: false, error: "Sessão inválida ou expirada." }, 401);
+    }
     if (!env.DB) return withCors(request, env, { ok: false, error: "Binding D1 DB não configurado." }, 503);
 
     try {
