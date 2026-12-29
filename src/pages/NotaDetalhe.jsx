@@ -8,6 +8,7 @@ import NotaForm from "@/components/NotaForm";
 import NotaImagem from "@/components/NotaImagem";
 import { atualizarNota, excluirNota, obterNota } from "@/lib/db";
 import { brl, categoriaLabel, monthLabel, tipoLabel } from "@/lib/format";
+import { LoadingState } from "@/components/LoadingState";
 
 const paraCampos = (nota) => ({
   fornecedor: nota.fornecedor || "",
