@@ -1,16 +1,22 @@
 async function request(path, options = {}) {
-  const response = await fetch(`/api/d1${path}`, {
-    ...options,
-    credentials: "same-origin",
-    headers: {
-      "content-type": "application/json",
-      ...(options.headers || {}),
-    },
-  });
-  const body = await response.json().catch(() => ({}));
-  if (response.status === 401) throw new Error("Sessão expirada. Entre novamente para continuar.");
-  if (!response.ok) throw new Error(body.error || `Falha ao acessar a nuvem (${response.status}).`);
-  return body;
+  try {
+    const response = await fetch(`/api/d1${path}`, {
+      ...options,
+      credentials: "same-origin",
+      headers: {
+        "content-type": "application/json",
+        ...(options.headers || {}),
+      },
+    });
+    const body = await response.json().catch(() => ({}));
+    if (response.status === 401) throw new Error("Sessão expirada. Entre novamente para continuar.");
+    if (!response.ok) throw new Error(body.error || `Falha ao acessar a nuvem (${response.status}).`);
+    window.dispatchEvent(new CustomEvent("nota-certa:d1-status", { detail: { connected: true, checkedAt: Date.now() } }));
+    return body;
+  } catch (error) {
+    window.dispatchEvent(new CustomEvent("nota-certa:d1-status", { detail: { connected: false, checkedAt: Date.now(), message: error.message } }));
+    throw error;
+  }
 }
 
 export async function entrarNotaCerta(password) {
@@ -34,6 +40,11 @@ export async function verificarSessao() {
 export async function sairNotaCerta() {
   await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
 }
+
+export const verificarConexaoD1 = async () => {
+  await request("/notas");
+  return true;
+};
 
 export const listarNotasNuvem = async (mes) => {
   const q = mes ? `?mes=${encodeURIComponent(mes)}` : "";
