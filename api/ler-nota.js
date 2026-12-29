@@ -21,10 +21,10 @@ const schema = {
   required: ["fornecedor","cnpj","data","valor_total","categoria","tipo","forma_pagamento","itens","observacoes"]
 };
 
-function apenasDigitos(v) { return String(v || "").replace(/\\D/g, ""); }
+function apenasDigitos(v) { return String(v || "").replace(/\D/g, ""); }
 function cnpjValido(v) {
   const n = apenasDigitos(v);
-  if (n.length !== 14 || /^([0-9])\\1{13}$/.test(n)) return false;
+  if (n.length !== 14 || /^([0-9])\1{13}$/.test(n)) return false;
   const dv = (base, pesos) => { const soma = base.split("").reduce((s, d, i) => s + Number(d) * pesos[i], 0); const r = soma % 11; return r < 2 ? 0 : 11 - r; };
   const a = dv(n.slice(0, 12), [5,4,3,2,9,8,7,6,5,4,3,2]);
   const b = dv(n.slice(0, 13), [6,5,4,3,2,9,8,7,6,5,4,3,2]);
@@ -33,11 +33,10 @@ function cnpjValido(v) {
 function separarFornecedorCnpj(fornecedor, cnpj) {
   let nome = String(fornecedor || "").trim();
   let numero = apenasDigitos(cnpj);
-  const achado = nome.match(/\\d{2}\\.?\\d{3}\\.?\\d{3}\\/?\\d{4}-?\\d{2}/);
+  const achado = nome.match(/\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}/);
   if (!numero && achado) numero = apenasDigitos(achado[0]);
   if (achado) nome = nome.replace(achado[0], " ");
-  // Remove identificadores de CNPJ que o modelo possa ter anexado ao nome.
-  nome = nome.replace(/\\bCNPJ\\b\\s*:?\\s*[\\d./-]+/gi, " ").replace(/[|•·]+/g, " ").replace(/\\s{2,}/g, " ").trim();
+  nome = nome.replace(/\bCNPJ\b\s*:?\s*[\d./-]+/gi, " ").replace(/[|•·]+/g, " ").replace(/\s{2,}/g, " ").trim();
   if (!cnpjValido(numero)) numero = "";
   return { fornecedor: nome.slice(0,160), cnpj: numero };
 }
@@ -119,7 +118,8 @@ CONTROLE DE QUALIDADE:
     try { nota = JSON.parse(text); }
     catch { return res.status(502).json({ error: "A resposta da IA veio em formato inválido. Tente novamente." }); }
 
-    const dataIso = /^\d{4}-\d{2}-\d{2}$/.test(nota.data || "") ? nota.data : "";
+    const dataIso = /^\d{4}-\d{2}-\d{2}$/.test(nota.data || "") && !Number.isNaN(Date.parse(nota.data)) ? nota.data : "";
+    const identificacao = separarFornecedorCnpj(nota.fornecedor, nota.cnpj);
     const allowedCategories = new Set(schema.properties.categoria.enum);
     const allowedTypes = new Set(schema.properties.tipo.enum);
     const allowedPayments = new Set(schema.properties.forma_pagamento.enum);
