@@ -13,7 +13,7 @@ function cors(request, env) {
   return {
     "access-control-allow-origin": originAllowed ? (allowed.includes("*") ? "*" : origin) : "null",
     "access-control-allow-methods": "GET,POST,PUT,DELETE,OPTIONS",
-    "access-control-allow-headers": "Authorization,Content-Type",
+    "access-control-allow-headers": "Authorization,Content-Type,X-API-Token",
     "access-control-max-age": "86400",
     "vary": "Origin",
   };
@@ -95,6 +95,13 @@ export default {
       return withCors(request, env, { ok: true, service: "nota-certa-d1" });
     }
 
+    // Todas as rotas de dados são privadas: somente o proxy server-side da Vercel possui API_TOKEN.
+    if (url.pathname.startsWith("/api/")) {
+      if (!env.API_TOKEN || !safeEqual(request.headers.get("x-api-token") || "", env.API_TOKEN)) {
+        return withCors(request, env, { ok: false, error: "Acesso não autorizado." }, 401);
+      }
+    }
+
     if (url.pathname === "/api/auth/login" && request.method === "POST") {
       if (!env.APP_PASSWORD || !env.SESSION_SECRET) {
         return withCors(request, env, { ok: false, error: "Autenticação ainda não configurada no servidor." }, 503);
@@ -112,7 +119,7 @@ export default {
       return withCors(request, env, { ok: true, token: await createSession(env.SESSION_SECRET), expires_in: SESSION_SECONDS });
     }
 
-    // Acesso público: o aplicativo não exige login nem token de sessão.
+    // O proxy da Vercel valida a sessão do usuário antes de encaminhar as requisições.
     if (!env.DB) return withCors(request, env, { ok: false, error: "Binding D1 DB não configurado." }, 503);
 
     try {
