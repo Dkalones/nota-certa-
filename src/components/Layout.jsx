@@ -1,8 +1,9 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { BookOpen, DatabaseBackup, PieChart, ReceiptText, ScanLine, ShoppingBasket, Upload } from "lucide-react";
 import { exportarBackup, importarBackup } from "@/lib/db";
+import { verificarConexaoD1 } from "@/lib/cloud";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -32,6 +33,34 @@ export default function Layout({ onLogout }) {
   const { pathname } = useLocation();
   const queryClient = useQueryClient();
   const inputRef = useRef(null);
+  const [conexaoD1, setConexaoD1] = useState("verificando");
+
+  useEffect(() => {
+    let ativo = true;
+    const verificar = () => verificarConexaoD1()
+      .then(() => { if (ativo) setConexaoD1("conectado"); })
+      .catch(() => { if (ativo) setConexaoD1("offline"); });
+    const receberStatus = (event) => {
+      if (ativo) setConexaoD1(event.detail?.connected ? "conectado" : "offline");
+    };
+    window.addEventListener("nota-certa:d1-status", receberStatus);
+    verificar();
+    const intervalo = window.setInterval(verificar, 45000);
+    return () => {
+      ativo = false;
+      window.clearInterval(intervalo);
+      window.removeEventListener("nota-certa:d1-status", receberStatus);
+    };
+  }, []);
+
+  const indicadorD1 = (
+    <div className="flex items-center gap-2 px-3 py-2 text-xs" role="status" aria-live="polite">
+      <span className={cn("h-2 w-2 shrink-0 rounded-full", conexaoD1 === "conectado" ? "bg-emerald-500" : conexaoD1 === "offline" ? "bg-destructive" : "animate-pulse bg-amber-500")} />
+      <span className={conexaoD1 === "conectado" ? "text-emerald-700 dark:text-emerald-400" : conexaoD1 === "offline" ? "text-destructive" : "text-muted-foreground"}>
+        {conexaoD1 === "conectado" ? "Banco de dados conectado" : conexaoD1 === "offline" ? "Sem conexão com o banco" : "Verificando banco de dados…"}
+      </span>
+    </div>
+  );
   const active = (to) => (to === "/" ? pathname === "/" : pathname.startsWith(to));
 
   const baixarBackup = async () => {
@@ -76,6 +105,7 @@ export default function Layout({ onLogout }) {
             </Link>
           ))}
         </nav>
+        <div className="mb-3 rounded-xl bg-card/70 py-1 ring-1 ring-border/60">{indicadorD1}</div>
         <div className="space-y-1 border-t border-border/70 pt-4">
           <p className="px-3 pb-1 text-[11px] leading-snug text-muted-foreground">Notas sincronizadas na nuvem. Faça backups periódicos.</p>
           <button type="button" onClick={baixarBackup} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-card/60 hover:text-foreground">
@@ -92,7 +122,7 @@ export default function Layout({ onLogout }) {
 
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border/70 bg-background/85 px-5 py-3 backdrop-blur lg:hidden">
         <Brand />
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1">{indicadorD1}
           <button type="button" onClick={baixarBackup} title="Baixar backup" className="rounded-lg p-2 text-muted-foreground hover:bg-card hover:text-foreground">
             <DatabaseBackup className="h-4 w-4" strokeWidth={1.75} />
           </button>
