@@ -13,7 +13,7 @@ function cors(request, env) {
   return {
     "access-control-allow-origin": originAllowed ? (allowed.includes("*") ? "*" : origin) : "null",
     "access-control-allow-methods": "GET,POST,PUT,DELETE,OPTIONS",
-    "access-control-allow-headers": "Authorization,Content-Type",
+    "access-control-allow-headers": "Authorization,Content-Type,X-API-Token",
     "access-control-max-age": "86400",
     "vary": "Origin",
   };
@@ -95,6 +95,13 @@ export default {
       return withCors(request, env, { ok: true, service: "nota-certa-d1" });
     }
 
+    // Todas as rotas de dados são privadas: somente o proxy server-side da Vercel possui API_TOKEN.
+    if (url.pathname.startsWith("/api/")) {
+      if (!env.API_TOKEN || !safeEqual(request.headers.get("x-api-token") || "", env.API_TOKEN)) {
+        return withCors(request, env, { ok: false, error: "Acesso não autorizado." }, 401);
+      }
+    }
+
     if (url.pathname === "/api/auth/login" && request.method === "POST") {
       if (!env.APP_PASSWORD || !env.SESSION_SECRET) {
         return withCors(request, env, { ok: false, error: "Autenticação ainda não configurada no servidor." }, 503);
@@ -112,7 +119,7 @@ export default {
       return withCors(request, env, { ok: true, token: await createSession(env.SESSION_SECRET), expires_in: SESSION_SECONDS });
     }
 
-    // Acesso público: o aplicativo não exige login nem token de sessão.
+    // O proxy da Vercel valida a sessão do usuário antes de encaminhar as requisições.
     if (!env.DB) return withCors(request, env, { ok: false, error: "Binding D1 DB não configurado." }, 503);
 
     try {
@@ -125,7 +132,7 @@ export default {
       }
       if (url.pathname === "/api/notas" && request.method === "POST") {
         const n = cleanNote(await request.json());
-        if (!n.id || !/^\d{4}-\d{2}$/.test(n.mes) || !n.data || !n.fornecedor || !n.valor_total) {
+        if (!n.id || !/^\d{4}-\d{2}$/.test(n.mes) || !n.data || !n.fornecedor || !Number.isFinite(Number(n.valor_total))) {
           return withCors(request, env, { ok: false, error: "Campos obrigatórios inválidos." }, 400);
         }
         const now = new Date().toISOString();
@@ -152,7 +159,7 @@ export default {
         const dataUrl = String(a.dataUrl || "");
         const encoded = dataUrl.split(",")[1] || "";
         if (!a.id || !/^data:[^;]+;base64,/.test(dataUrl) || encoded.length > Math.ceil(MAX_FILE_BYTES * 4 / 3) + 8) {
-          return withCors(request, env, { ok: false, error: "Arquivo inválido ou maior que 1 MiB. Para arquivos maiores será necessário usar R2." }, 413);
+          return withCors(request, env, { ok: false, error: "Arquivo inválido ou maior que 700 KiB. Para arquivos maiores será necessário usar R2." }, 413);
         }
         await env.DB.prepare("INSERT INTO arquivos (id,nome,tipo,data_url,criado_em) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET nome=excluded.nome,tipo=excluded.tipo,data_url=excluded.data_url")
           .bind(String(a.id).slice(0,100),String(a.nome || "documento").slice(0,200),String(a.tipo || "application/octet-stream").slice(0,120),dataUrl,new Date().toISOString()).run();
