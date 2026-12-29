@@ -139,7 +139,7 @@ export default function Escanear() {
       <p className="text-[11px] uppercase tracking-[0.22em] text-muted-foreground">Escanear</p>
       <h1 className="mt-2 font-display text-3xl tracking-tight md:text-4xl">Nova nota na base</h1>
       <p className="mt-2 max-w-xl text-sm text-muted-foreground">
-        Fotografe a nota fiscal, o cupom ou o recibo. O app lê os dados e guarda tudo neste aparelho, na base do mês.
+        Fotografe a nota fiscal, o cupom ou o recibo. A IA identifica fornecedor, CNPJ, data, valor e itens para você revisar antes de salvar.
       </p>
 
       {stage === "escolher" && (
@@ -211,7 +211,14 @@ export default function Escanear() {
           <div className="mt-2 h-2 w-full max-w-xs overflow-hidden rounded-full bg-secondary" role="progressbar" aria-label="Leitura do documento em andamento">
             <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${Math.max(3, progresso)}%` }} />
           </div>
-          <p className="text-xs text-muted-foreground">O processamento acontece neste aparelho. Documentos maiores podem levar um pouco mais.</p>
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground">
+            <span className={progresso >= 12 ? "font-medium text-primary" : ""}>Preparação</span>
+            <span aria-hidden="true">·</span>
+            <span className={progresso >= 38 ? "font-medium text-primary" : ""}>Leitura inteligente</span>
+            <span aria-hidden="true">·</span>
+            <span className={progresso >= 88 ? "font-medium text-primary" : ""}>Conferência</span>
+          </div>
+          <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">Estamos priorizando a leitura por IA para reconhecer os dados e os itens. O OCR local só será acionado se o serviço de IA estiver indisponível.</p>
         </div>
       )}
 

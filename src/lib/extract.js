@@ -202,8 +202,7 @@ function obterWorker() {
 /** Carrega motor + idioma em segundo plano (chame ao abrir a tela de escanear): a 1ª leitura deixa de esperar o download. */
 export function preaquecer() {
   if (typeof window === "undefined") return;
-  // Aquece o mesmo worker usado na leitura principal, sem criar um segundo
-  // motor Tesseract desnecessário antes de cada escaneamento.
+  // Mantém o motor local preparado apenas como contingência se a IA ficar indisponível.
   prepararLeitor().catch(() => {});
 }
 
@@ -310,26 +309,30 @@ async function lerPdf(file) {
     const nota = interpretarTexto(texto);
     if (qualidade(nota) >= 2) return { nota, origem: "pdf" };
   }
-  // PDF escaneado (só imagem): desenha a primeira página e passa no OCR
+  // PDF escaneado: renderiza a página e envia a imagem diretamente ao Gemini.
   const pagina = await pdf.getPage(1);
-  const vista = pagina.getViewport({ scale: 2.5 });
+  const vista = pagina.getViewport({ scale: 2 });
   const canvas = document.createElement("canvas");
   canvas.width = vista.width;
   canvas.height = vista.height;
   await pagina.render({ canvasContext: canvas.getContext("2d"), viewport: vista }).promise;
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-  // PDFs escaneados seguem o mesmo caminho avançado das fotos; a leitura
-  // clássica fica como contingência se o parser avançado não encontrar dados.
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.84));
   try {
-    const avancada = await lerNotaLocal(blob, () => {});
-    if (avancada?.nota && qualidade(avancada.nota) >= 1) {
-      return { nota: avancada.nota, origem: "ocr" };
+    const nota = await lerImagemComGemini(blob);
+    if (!nota) throw new Error("A IA não retornou dados para este PDF escaneado.");
+    return { nota, origem: "gemini" };
+  } catch (erroIA) {
+    if (!iaIndisponivel(erroIA)) throw erroIA;
+    console.warn("Gemini indisponível; usando OCR local como contingência:", erroIA);
+    try {
+      const avancada = await lerNotaLocal(blob, () => {});
+      if (avancada?.nota && qualidade(avancada.nota) >= 1) return { nota: avancada.nota, origem: "ocr" };
+    } catch (erroOCR) {
+      console.warn("OCR local do PDF não disponível:", erroOCR);
     }
-  } catch (erroAvancado) {
-    console.warn("OCR avançado do PDF não disponível:", erroAvancado);
+    const r = await ocrImagem(blob);
+    return { nota: r.nota, origem: "ocr" };
   }
-  const r = await ocrImagem(blob);
-  return { nota: r.nota, origem: "ocr" };
 }
 
 // ---------- refinamentos depois da leitura ----------
@@ -380,9 +383,73 @@ async function refina(nota) {
   return { nota: resultado, aprendeu: false };
 }
 
+
+function iaIndisponivel(erro) {
+  // Só aciona OCR em falhas de disponibilidade/conectividade; resposta válida
+  // da IA, mesmo sem campos suficientes, não deve provocar OCR automático.
+  const mensagem = String(erro?.message || "").toLowerCase();
+  return erro?.iaIndisponivel === true || /falha na leitura por ia|serviço de leitura por ia|não conseguiu processar a foto|não foi possível concluir a leitura|failed to fetch|networkerror|load failed|timeout|timed out|429|502|503|504/.test(mensagem);
+}
+
+async function fallbackOCR(file) {
+  let avancada = null;
+  try {
+    avancada = await lerNotaLocal(file, () => {});
+  } catch (erroAvancado) {
+    console.warn("OCR avançado não disponível:", erroAvancado);
+  }
+  let nota = avancada?.nota || null;
+  if (!nota || qualidade(nota) < 3 || !nota.fornecedor || !nota.valor_total) {
+    try {
+      const alternativa = await ocrImagem(file);
+      if (alternativa?.nota && (!nota || placar(alternativa.nota) > placar(nota))) nota = alternativa.nota;
+    } catch (erroAlternativo) {
+      console.warn("OCR alternativo não disponível:", erroAlternativo);
+    }
+  }
+  return nota;
+}
+
+async function lerImagemComGemini(file) {
+  let imagem = file;
+  try {
+    const bitmap = await carregaBitmap(file);
+    // Preserva mais detalhes de impressão térmica e textos pequenos sem enviar fotos enormes.
+    const escala = Math.min(1, 2600 / Math.max(bitmap.width, bitmap.height), Math.sqrt(10_000_000 / (bitmap.width * bitmap.height)));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * escala));
+    canvas.height = Math.max(1, Math.round(bitmap.height * escala));
+    const ctx = canvas.getContext("2d", { alpha: false });
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const comprimida = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+    if (comprimida && comprimida.size > 0) imagem = comprimida;
+  } catch {}
+  if (imagem.size > 3 * 1024 * 1024) throw new Error("Imagem acima de 3 MiB. Reduza a foto e tente novamente.");
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(reader.error || new Error("Falha ao preparar imagem."));
+    reader.readAsDataURL(imagem);
+  });
+  const [prefixo, data] = dataUrl.split(",");
+  const mimeType = prefixo.match(/^data:([^;]+)/)?.[1] || imagem.type || file.type || "image/jpeg";
+  const response = await fetch("/api/ler-nota", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ mimeType, data }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || "Falha na leitura por IA.");
+  return payload.nota || null;
+}
+
 /**
  * Devolve { nota, origem, aprendeu }. Nunca lança: sempre dá para preencher à mão.
- * origem: "pdf" | "ocr" | null
+ * origem: "pdf" | "gemini" | null
  */
 export async function lerNota(file, { onEtapa } = {}) {
   if (onEtapa) aoMudarEtapa = onEtapa;
@@ -399,60 +466,17 @@ export async function lerNota(file, { onEtapa } = {}) {
       nota = r.nota;
       origem = r.origem;
     } else if (ehImagem) {
-      // A leitura avançada passa a ser a principal: avalia orientação, corrige
-      // inclinação/iluminação e compara várias versões da mesma imagem.
-      etapa("Analisando a orientação e a qualidade da imagem…");
-      let avancada = null;
+      etapa("Analisando a imagem com Gemini — identificando dados e itens…");
       try {
-        avancada = await lerNotaLocal(file, (progresso) => {
-          const p = Math.max(0, Math.min(1, Number(progresso) || 0));
-          const percentual = Math.round(p * 100);
-          const mensagem = p < 0.34
-            ? "Avaliando a orientação do documento…"
-            : p < 0.4
-              ? "Corrigindo inclinação e iluminação…"
-              : "Reconhecendo e conferindo os dados…";
-          etapa(`${mensagem} ${percentual}%`);
-        });
-      } catch (erroAvancado) {
-        console.warn("A leitura avançada não ficou disponível:", erroAvancado);
-      }
-
-      nota = avancada?.nota || null;
-      origem = "ocr";
-      const precisaConferir =
-        !nota ||
-        qualidade(nota) < 3 ||
-        !nota.fornecedor ||
-        !nota.valor_total ||
-        (nota.itens?.length === 0 && /produto|descri[cç]/i.test(avancada?.texto || ""));
-
-      // O caminho clássico permanece como segunda opinião para imagens difíceis.
-      if (precisaConferir) {
-        try {
-          etapa("Executando uma leitura alternativa para conferir os campos…");
-          const alternativa = await ocrImagem(file);
-          if (alternativa?.nota) {
-            if (!nota || placar(alternativa.nota) > placar(nota)) {
-              nota = alternativa.nota;
-            } else {
-              // Completa apenas lacunas; nunca troca um dado já reconhecido por
-              // outro valor sem evidência superior.
-              nota = {
-                ...nota,
-                fornecedor: nota.fornecedor || alternativa.nota.fornecedor,
-                cnpj: nota.cnpj || alternativa.nota.cnpj,
-                data: nota.data || alternativa.nota.data,
-                valor_total: nota.valor_total || alternativa.nota.valor_total,
-                categoria: !nota.categoria || nota.categoria === "outros" ? alternativa.nota.categoria : nota.categoria,
-                tipo: nota.tipo || alternativa.nota.tipo,
-                itens: nota.itens?.length ? nota.itens : alternativa.nota.itens || [],
-              };
-            }
-          }
-        } catch (erroAlternativo) {
-          console.warn("A leitura alternativa não ficou disponível:", erroAlternativo);
-        }
+        nota = await lerImagemComGemini(file);
+        if (!nota) throw new Error("A IA não retornou dados para esta imagem.");
+        origem = "gemini";
+      } catch (erroIA) {
+        if (!iaIndisponivel(erroIA)) throw erroIA;
+        console.warn("Gemini indisponível; usando OCR local como contingência:", erroIA);
+        etapa("Gemini indisponível. Ativando OCR local de contingência…");
+        nota = await fallbackOCR(file);
+        origem = nota ? "ocr" : null;
       }
     }
   } catch (e) {
@@ -461,7 +485,7 @@ export async function lerNota(file, { onEtapa } = {}) {
 
   if (!nota || (!nota.fornecedor && !nota.valor_total && !nota.cnpj)) return { nota: null, origem: null, aprendeu: false };
   nota.itens = (nota.itens || []).map(({ descricao, quantidade, valor_total }) => ({ descricao, quantidade, valor_total }));
-  etapa("Conferindo fornecedor e categoria…");
+  etapa("Conferindo fornecedor, CNPJ, valores e categoria…");
   const { nota: refinada, aprendeu } = await refina(nota);
   return { nota: refinada, origem, aprendeu };
 }

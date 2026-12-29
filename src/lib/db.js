@@ -1,5 +1,7 @@
 // Armazenamento local no navegador (IndexedDB): notas + arquivos escaneados.
 // Nada sai do aparelho, e não existe conta nem login.
+import { listarNotasNuvem, salvarNotaNuvem, obterNotaNuvem, excluirNotaNuvem, salvarArquivoNuvem, obterArquivoNuvem } from "@/lib/cloud";
+
 const DB_NAME = "nota-certa";
 const DB_VERSION = 1;
 
@@ -33,17 +35,29 @@ const run = async (store, mode, fn) => {
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
 export async function listarNotasDoMes(mes) {
-  const todas = await run("notas", "readonly", (s) => s.index("mes").getAll(mes));
-  return (todas || []).sort((a, b) => String(b.data || "").localeCompare(String(a.data || "")));
+  try {
+    const remotas = await listarNotasNuvem(mes);
+    for (const nota of remotas) await run("notas", "readwrite", (s) => s.put(nota));
+    return remotas.sort((a, b) => String(b.data || "").localeCompare(String(a.data || "")));
+  } catch (error) {
+    if (error.message?.includes("Sessão")) throw error;
+    const locais = await run("notas", "readonly", (s) => s.index("mes").getAll(mes));
+    return (locais || []).sort((a, b) => String(b.data || "").localeCompare(String(a.data || "")));
+  }
 }
 
 export async function obterNota(id) {
+  try {
+    const remota = await obterNotaNuvem(id);
+    if (remota) { await run("notas", "readwrite", (s) => s.put(remota)); return remota; }
+  } catch (error) { if (error.message?.includes("Sessão")) throw error; }
   const nota = await run("notas", "readonly", (s) => s.get(id));
   return nota || null;
 }
 
 export async function criarNota(dados) {
   const nota = { ...dados, id: uid(), criado_em: new Date().toISOString() };
+  await salvarNotaNuvem(nota);
   await run("notas", "readwrite", (s) => s.put(nota));
   return nota;
 }
@@ -52,12 +66,14 @@ export async function atualizarNota(id, dados) {
   const atual = await obterNota(id);
   if (!atual) throw new Error("Nota não encontrada");
   const nota = { ...atual, ...dados, id };
+  await salvarNotaNuvem(nota);
   await run("notas", "readwrite", (s) => s.put(nota));
   return nota;
 }
 
 export async function excluirNota(id) {
   const nota = await obterNota(id);
+  await excluirNotaNuvem(id);
   await run("notas", "readwrite", (s) => s.delete(id));
   if (nota?.arquivo_id) await run("arquivos", "readwrite", (s) => s.delete(nota.arquivo_id));
 }
@@ -65,12 +81,29 @@ export async function excluirNota(id) {
 export async function salvarArquivo(file) {
   const id = uid();
   await run("arquivos", "readwrite", (s) => s.put({ id, blob: file, nome: file.name, tipo: file.type }));
+  // D1 guarda anexos pequenos; documentos maiores continuam preservados no aparelho.
+  if (file.size <= 700 * 1024) {
+    try {
+      await salvarArquivoNuvem({ id, nome: file.name, tipo: file.type || "application/octet-stream", dataUrl: await blobParaDataUrl(file) });
+    } catch (error) {
+      console.warn("Anexo mantido apenas neste aparelho:", error);
+    }
+  }
   return id;
 }
 
 export async function obterArquivo(id) {
   const reg = await run("arquivos", "readonly", (s) => s.get(id));
-  return reg?.blob || null;
+  if (reg?.blob) return reg.blob;
+  try {
+    const remoto = await obterArquivoNuvem(id);
+    if (remoto?.data_url) {
+      const blob = await (await fetch(remoto.data_url)).blob();
+      await run("arquivos", "readwrite", (s) => s.put({ id, blob, nome: remoto.nome, tipo: remoto.tipo }));
+      return blob;
+    }
+  } catch {}
+  return null;
 }
 
 // Soma de valor_total por campo (categoria, fornecedor...), como o antigo "aggregate".
@@ -111,6 +144,31 @@ export async function importarBackup(json) {
   }
   for (const n of json.notas || []) await run("notas", "readwrite", (s) => s.put(n));
   return (json.notas || []).length;
+}
+
+
+// Migra a base já existente do aparelho para o D1 sem apagar o IndexedDB.
+// Arquivos grandes permanecem locais; notas e seus campos são sincronizados.
+export async function sincronizarNotasLocais() {
+  const jaMigrado = localStorage.getItem("nota-certa-migrado-d1-v1") === "1";
+  const locais = jaMigrado ? [] : await run("notas", "readonly", (s) => s.getAll());
+  for (const nota of locais || []) {
+    let copia = { ...nota };
+    if (nota.arquivo_id) {
+      const arq = await run("arquivos", "readonly", (s) => s.get(nota.arquivo_id));
+      if (arq?.blob && arq.blob.size <= 700 * 1024) {
+        const dataUrl = await blobParaDataUrl(arq.blob);
+        await salvarArquivoNuvem({ id: arq.id, nome: arq.nome, tipo: arq.tipo, dataUrl });
+      } else if (arq?.blob) {
+        copia.arquivo_id = "";
+      }
+    }
+    await salvarNotaNuvem(copia);
+  }
+  const remotas = await listarNotasNuvem();
+  for (const nota of remotas) await run("notas", "readwrite", (s) => s.put(nota));
+  localStorage.setItem("nota-certa-migrado-d1-v1", "1");
+  return { migradas: (locais || []).length, total: remotas.length };
 }
 
 // ---------- histórico: aprende com o que você já corrigiu ----------
