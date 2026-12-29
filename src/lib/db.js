@@ -87,14 +87,50 @@ export async function excluirNota(id) {
 
 export async function salvarArquivo(file) {
   const id = uid();
-  await run("arquivos", "readwrite", (s) => s.put({ id, blob: file, nome: file.name, tipo: file.type }));
-  // D1 guarda anexos pequenos. Falha de envio não pode ser silenciosa: a nota
-  // não deve parecer compartilhada quando o arquivo ficou apenas neste aparelho.
-  if (file.size <= 700 * 1024) {
-    await salvarArquivoNuvem({ id, nome: file.name, tipo: file.type || "application/octet-stream", dataUrl: await blobParaDataUrl(file) });
-  } else {
-    console.warn("Anexo acima de 700 KiB: será necessário R2 para compartilhá-lo entre dispositivos.");
+  const pequeno = file.size <= 700 * 1024;
+  let erroNuvem = null;
+
+  // Prioriza o D1 para que uma quota cheia no IndexedDB do aparelho não
+  // impeça o envio de anexos pequenos nem a sincronização entre dispositivos.
+  if (pequeno) {
+    try {
+      await salvarArquivoNuvem({
+        id,
+        nome: file.name || "documento",
+        tipo: file.type || "application/octet-stream",
+        dataUrl: await blobParaDataUrl(file),
+      });
+    } catch (error) {
+      erroNuvem = error;
+    }
   }
+
+  // O cache local é apenas uma otimização. Se o aparelho estiver sem espaço,
+  // o arquivo pequeno continua disponível pelo D1.
+  try {
+    await run("arquivos", "readwrite", (s) =>
+      s.put({ id, blob: file, nome: file.name || "documento", tipo: file.type })
+    );
+  } catch (error) {
+    if (!pequeno || erroNuvem) {
+      console.error("Falha ao guardar anexo localmente e no D1:", { local: error, nuvem: erroNuvem });
+      throw new Error(
+        pequeno
+          ? "Não foi possível guardar o arquivo. Verifique a conexão e tente novamente."
+          : "Este arquivo é grande demais para o armazenamento compartilhado atual e o aparelho está sem espaço. Use um PDF menor ou uma imagem reduzida."
+      );
+    }
+    console.warn("Cache local indisponível; o anexo pequeno foi salvo no D1.", error);
+  }
+
+  if (!pequeno) {
+    console.warn("Anexo acima de 700 KiB: será necessário armazenamento de arquivos (R2) para compartilhá-lo entre dispositivos.");
+  } else if (erroNuvem) {
+    // Mantém o comportamento offline: se o D1 falhar, o arquivo local pode
+    // ser usado e a tela informa que ele ainda não está compartilhado.
+    console.warn("Anexo mantido apenas neste aparelho; falha ao enviar ao D1.", erroNuvem);
+  }
+
   return id;
 }
 
