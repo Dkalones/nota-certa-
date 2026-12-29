@@ -85,9 +85,37 @@ export async function excluirNota(id) {
   if (nota?.arquivo_id) await run("arquivos", "readwrite", (s) => s.delete(nota.arquivo_id));
 }
 
+const LIMITE_NUVEM = 700 * 1024;
+
+// Fotos de celular costumam passar do limite do D1: envia uma cópia JPEG reduzida.
+// Devolve null quando não há como caber (ex.: PDF grande).
+async function prepararParaNuvem(blob) {
+  if (blob.size <= LIMITE_NUVEM) return blob;
+  if (!blob.type?.startsWith("image/")) return null;
+  try {
+    const img = await createImageBitmap(blob);
+    for (const [lado, qualidade] of [[2200, 0.85], [1800, 0.8], [1500, 0.75], [1200, 0.7], [900, 0.65]]) {
+      const escala = Math.min(1, lado / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * escala);
+      canvas.height = Math.round(img.height * escala);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const menor = await new Promise((ok) => canvas.toBlob(ok, "image/jpeg", qualidade));
+      if (menor && menor.size <= LIMITE_NUVEM) return menor;
+    }
+  } catch (error) {
+    console.warn("Não foi possível reduzir a imagem.", error);
+  }
+  return null;
+}
+
 export async function salvarArquivo(file) {
   const id = uid();
-  const pequeno = file.size <= 700 * 1024;
+  const copia = await prepararParaNuvem(file);
+  const pequeno = Boolean(copia);
   let erroNuvem = null;
 
   // Prioriza o D1 para que uma quota cheia no IndexedDB do aparelho não
@@ -97,8 +125,8 @@ export async function salvarArquivo(file) {
       await salvarArquivoNuvem({
         id,
         nome: file.name || "documento",
-        tipo: file.type || "application/octet-stream",
-        dataUrl: await blobParaDataUrl(file),
+        tipo: copia.type || "application/octet-stream",
+        dataUrl: await blobParaDataUrl(copia),
       });
     } catch (error) {
       erroNuvem = error;
@@ -132,7 +160,7 @@ export async function salvarArquivo(file) {
     throw new Error("O arquivo ficou guardado apenas neste aparelho porque não foi possível sincronizá-lo com o banco. Verifique a conexão e tente novamente.");
   }
 
-  return id;
+  return { id, sincronizado: pequeno };
 }
 
 export async function obterArquivo(id) {
@@ -184,8 +212,9 @@ export async function importarBackup(json) {
   for (const a of json.arquivos || []) {
     const blob = await (await fetch(a.dataUrl)).blob();
     await run("arquivos", "readwrite", (s) => s.put({ id: a.id, blob, nome: a.nome, tipo: a.tipo }));
-    if (blob.size <= 700 * 1024) {
-      await salvarArquivoNuvem({ id: a.id, nome: a.nome, tipo: a.tipo || "application/octet-stream", dataUrl: a.dataUrl });
+    const reduzido = await prepararParaNuvem(blob);
+    if (reduzido) {
+      await salvarArquivoNuvem({ id: a.id, nome: a.nome, tipo: reduzido.type || "application/octet-stream", dataUrl: await blobParaDataUrl(reduzido) });
     }
   }
   for (const n of json.notas || []) {
@@ -205,14 +234,12 @@ export async function sincronizarNotasLocais() {
   const idsRemotos = new Set(remotasAntes.map((nota) => nota.id));
   for (const nota of locais || []) {
     if (idsRemotos.has(nota.id)) continue;
-    let copia = { ...nota };
+    const copia = { ...nota };
     if (nota.arquivo_id) {
       const arq = await run("arquivos", "readonly", (s) => s.get(nota.arquivo_id));
-      if (arq?.blob && arq.blob.size <= 700 * 1024) {
-        const dataUrl = await blobParaDataUrl(arq.blob);
-        await salvarArquivoNuvem({ id: arq.id, nome: arq.nome, tipo: arq.tipo, dataUrl });
-      } else if (arq?.blob) {
-        copia.arquivo_id = "";
+      const reduzido = arq?.blob ? await prepararParaNuvem(arq.blob) : null;
+      if (reduzido) {
+        await salvarArquivoNuvem({ id: arq.id, nome: arq.nome, tipo: reduzido.type, dataUrl: await blobParaDataUrl(reduzido) });
       }
     }
     await salvarNotaNuvem(copia);
