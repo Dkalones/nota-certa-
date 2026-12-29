@@ -28,7 +28,7 @@ function Brand() {
   );
 }
 
-export default function Layout() {
+export default function Layout({ onLogout }) {
   const { pathname } = useLocation();
   const queryClient = useQueryClient();
   const inputRef = useRef(null);
@@ -77,12 +77,15 @@ export default function Layout() {
           ))}
         </nav>
         <div className="space-y-1 border-t border-border/70 pt-4">
-          <p className="px-3 pb-1 text-[11px] leading-snug text-muted-foreground">Seus dados ficam salvos neste aparelho. Faça backup de vez em quando.</p>
+          <p className="px-3 pb-1 text-[11px] leading-snug text-muted-foreground">Notas sincronizadas na nuvem. Faça backups periódicos.</p>
           <button type="button" onClick={baixarBackup} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-card/60 hover:text-foreground">
             <DatabaseBackup className="h-4 w-4" strokeWidth={1.75} /> Baixar backup
           </button>
           <button type="button" onClick={() => inputRef.current?.click()} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-card/60 hover:text-foreground">
             <Upload className="h-4 w-4" strokeWidth={1.75} /> Restaurar backup
+          </button>
+          <button type="button" onClick={onLogout} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-card/60 hover:text-foreground">
+            Sair da conta
           </button>
         </div>
       </aside>
@@ -95,6 +98,9 @@ export default function Layout() {
           </button>
           <button type="button" onClick={() => inputRef.current?.click()} title="Restaurar backup" className="rounded-lg p-2 text-muted-foreground hover:bg-card hover:text-foreground">
             <Upload className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+          <button type="button" onClick={onLogout} title="Sair" className="rounded-lg px-2 py-2 text-xs text-muted-foreground hover:bg-card hover:text-foreground">
+            Sair
           </button>
         </div>
       </header>
