@@ -213,6 +213,7 @@ export default function Escanear() {
         <div className="mt-8 flex flex-col items-center gap-3 rounded-2xl border border-border/70 bg-card p-12 text-center">
           <Loader2 className="h-7 w-7 animate-spin text-primary" />
           <p className="font-display text-lg">Lendo a nota…</p>
+          {arquivoStatus && <p className="text-xs text-emerald-700 dark:text-emerald-400" role="status">{arquivoStatus}</p>}
           <p className="min-h-5 text-sm text-muted-foreground" aria-live="polite">{etapa || "Preparando o documento para leitura."}</p>
           <div className="mt-2 h-2 w-full max-w-xs overflow-hidden rounded-full bg-secondary" role="progressbar" aria-label="Leitura do documento em andamento">
             <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${Math.max(3, progresso)}%` }} />
