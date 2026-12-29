@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { FileText, Loader2 } from "lucide-react";
 import { obterArquivo } from "@/lib/db";
 
-export default function NotaImagem({ arquivoId, fileType = "imagem" }) {
+export default function NotaImagem({ arquivoId, fileType = "imagem", file = null }) {
   const [url, setUrl] = useState(null);
   const [erro, setErro] = useState(false);
 
@@ -11,6 +11,11 @@ export default function NotaImagem({ arquivoId, fileType = "imagem" }) {
     let objeto = null;
     setUrl(null);
     setErro(false);
+    if (file) {
+      objeto = URL.createObjectURL(file);
+      setUrl(objeto);
+      return () => { alive = false; URL.revokeObjectURL(objeto); };
+    }
     if (!arquivoId) return;
     obterArquivo(arquivoId)
       .then((blob) => {
