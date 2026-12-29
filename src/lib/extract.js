@@ -380,6 +380,39 @@ async function refina(nota) {
   return { nota: resultado, aprendeu: false };
 }
 
+
+async function lerImagemComGemini(file) {
+  let imagem = file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const escala = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * escala));
+    canvas.height = Math.max(1, Math.round(bitmap.height * escala));
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    const comprimida = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.84));
+    if (comprimida && comprimida.size > 0) imagem = comprimida;
+  } catch {}
+  if (imagem.size > 3 * 1024 * 1024) throw new Error("Imagem acima de 3 MiB. Reduza a foto e tente novamente.");
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(reader.error || new Error("Falha ao preparar imagem."));
+    reader.readAsDataURL(imagem);
+  });
+  const [prefixo, data] = dataUrl.split(",");
+  const mimeType = prefixo.match(/^data:([^;]+)/)?.[1] || imagem.type || file.type || "image/jpeg";
+  const response = await fetch("/api/ler-nota", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ mimeType, data }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || "Falha na leitura por IA.");
+  return payload.nota || null;
+}
+
 /**
  * Devolve { nota, origem, aprendeu }. Nunca lança: sempre dá para preencher à mão.
  * origem: "pdf" | "ocr" | null
@@ -399,59 +432,88 @@ export async function lerNota(file, { onEtapa } = {}) {
       nota = r.nota;
       origem = r.origem;
     } else if (ehImagem) {
-      // A leitura avançada passa a ser a principal: avalia orientação, corrige
-      // inclinação/iluminação e compara várias versões da mesma imagem.
-      etapa("Analisando a orientação e a qualidade da imagem…");
-      let avancada = null;
+      etapa("Enviando a foto para a leitura inteligente do Gemini…");
+      let notaIA = null;
       try {
-        avancada = await lerNotaLocal(file, (progresso) => {
-          const p = Math.max(0, Math.min(1, Number(progresso) || 0));
-          const percentual = Math.round(p * 100);
-          const mensagem = p < 0.34
-            ? "Avaliando a orientação do documento…"
-            : p < 0.4
-              ? "Corrigindo inclinação e iluminação…"
-              : "Reconhecendo e conferindo os dados…";
-          etapa(`${mensagem} ${percentual}%`);
-        });
-      } catch (erroAvancado) {
-        console.warn("A leitura avançada não ficou disponível:", erroAvancado);
+        notaIA = await lerImagemComGemini(file);
+      } catch (erroIA) {
+        console.warn("Leitura Gemini indisponível; usando OCR local:", erroIA);
       }
 
-      nota = avancada?.nota || null;
-      origem = "ocr";
-      const precisaConferir =
-        !nota ||
-        qualidade(nota) < 3 ||
-        !nota.fornecedor ||
-        !nota.valor_total ||
-        (nota.itens?.length === 0 && /produto|descri[cç]/i.test(avancada?.texto || ""));
-
-      // O caminho clássico permanece como segunda opinião para imagens difíceis.
-      if (precisaConferir) {
+      const iaSuficiente = notaIA?.fornecedor && Number(notaIA.valor_total) > 0;
+      if (iaSuficiente) {
+        nota = notaIA;
+        origem = "gemini";
+      } else {
+        // A leitura avançada passa a ser a principal: avalia orientação, corrige
+        // inclinação/iluminação e compara várias versões da mesma imagem.
+        etapa("Analisando a orientação e a qualidade da imagem…");
+        let avancada = null;
         try {
-          etapa("Executando uma leitura alternativa para conferir os campos…");
-          const alternativa = await ocrImagem(file);
-          if (alternativa?.nota) {
-            if (!nota || placar(alternativa.nota) > placar(nota)) {
-              nota = alternativa.nota;
-            } else {
-              // Completa apenas lacunas; nunca troca um dado já reconhecido por
-              // outro valor sem evidência superior.
-              nota = {
-                ...nota,
-                fornecedor: nota.fornecedor || alternativa.nota.fornecedor,
-                cnpj: nota.cnpj || alternativa.nota.cnpj,
-                data: nota.data || alternativa.nota.data,
-                valor_total: nota.valor_total || alternativa.nota.valor_total,
-                categoria: !nota.categoria || nota.categoria === "outros" ? alternativa.nota.categoria : nota.categoria,
-                tipo: nota.tipo || alternativa.nota.tipo,
-                itens: nota.itens?.length ? nota.itens : alternativa.nota.itens || [],
-              };
+          avancada = await lerNotaLocal(file, (progresso) => {
+            const p = Math.max(0, Math.min(1, Number(progresso) || 0));
+            const percentual = Math.round(p * 100);
+            const mensagem = p < 0.34
+              ? "Avaliando a orientação do documento…"
+              : p < 0.4
+                ? "Corrigindo inclinação e iluminação…"
+                : "Reconhecendo e conferindo os dados…";
+            etapa(`${mensagem} ${percentual}%`);
+          });
+        } catch (erroAvancado) {
+          console.warn("A leitura avançada não ficou disponível:", erroAvancado);
+        }
+  
+        nota = avancada?.nota || null;
+        origem = "ocr";
+        const precisaConferir =
+          !nota ||
+          qualidade(nota) < 3 ||
+          !nota.fornecedor ||
+          !nota.valor_total ||
+          (nota.itens?.length === 0 && /produto|descri[cç]/i.test(avancada?.texto || ""));
+  
+        // O caminho clássico permanece como segunda opinião para imagens difíceis.
+        if (precisaConferir) {
+          try {
+            etapa("Executando uma leitura alternativa para conferir os campos…");
+            const alternativa = await ocrImagem(file);
+            if (alternativa?.nota) {
+              if (!nota || placar(alternativa.nota) > placar(nota)) {
+                nota = alternativa.nota;
+              } else {
+                // Completa apenas lacunas; nunca troca um dado já reconhecido por
+                // outro valor sem evidência superior.
+                nota = {
+                  ...nota,
+                  fornecedor: nota.fornecedor || alternativa.nota.fornecedor,
+                  cnpj: nota.cnpj || alternativa.nota.cnpj,
+                  data: nota.data || alternativa.nota.data,
+                  valor_total: nota.valor_total || alternativa.nota.valor_total,
+                  categoria: !nota.categoria || nota.categoria === "outros" ? alternativa.nota.categoria : nota.categoria,
+                  tipo: nota.tipo || alternativa.nota.tipo,
+                  itens: nota.itens?.length ? nota.itens : alternativa.nota.itens || [],
+                };
+              }
             }
+          } catch (erroAlternativo) {
+            console.warn("A leitura alternativa não ficou disponível:", erroAlternativo);
           }
-        } catch (erroAlternativo) {
-          console.warn("A leitura alternativa não ficou disponível:", erroAlternativo);
+        }
+        if (notaIA) {
+          nota = {
+            ...nota,
+            fornecedor: nota?.fornecedor || notaIA.fornecedor,
+            cnpj: nota?.cnpj || notaIA.cnpj,
+            data: nota?.data || notaIA.data,
+            valor_total: nota?.valor_total || notaIA.valor_total,
+            categoria: !nota?.categoria || nota.categoria === "outros" ? notaIA.categoria : nota.categoria,
+            tipo: nota?.tipo || notaIA.tipo,
+            forma_pagamento: nota?.forma_pagamento || notaIA.forma_pagamento,
+            itens: nota?.itens?.length ? nota.itens : notaIA.itens || [],
+            observacoes: nota?.observacoes || notaIA.observacoes,
+          };
+          origem = "gemini+ocr";
         }
       }
     }
