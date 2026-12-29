@@ -88,13 +88,12 @@ export async function excluirNota(id) {
 export async function salvarArquivo(file) {
   const id = uid();
   await run("arquivos", "readwrite", (s) => s.put({ id, blob: file, nome: file.name, tipo: file.type }));
-  // D1 guarda anexos pequenos; documentos maiores continuam preservados no aparelho.
+  // D1 guarda anexos pequenos. Falha de envio não pode ser silenciosa: a nota
+  // não deve parecer compartilhada quando o arquivo ficou apenas neste aparelho.
   if (file.size <= 700 * 1024) {
-    try {
-      await salvarArquivoNuvem({ id, nome: file.name, tipo: file.type || "application/octet-stream", dataUrl: await blobParaDataUrl(file) });
-    } catch (error) {
-      console.warn("Anexo mantido apenas neste aparelho:", error);
-    }
+    await salvarArquivoNuvem({ id, nome: file.name, tipo: file.type || "application/octet-stream", dataUrl: await blobParaDataUrl(file) });
+  } else {
+    console.warn("Anexo acima de 700 KiB: será necessário R2 para compartilhá-lo entre dispositivos.");
   }
   return id;
 }
@@ -148,8 +147,14 @@ export async function importarBackup(json) {
   for (const a of json.arquivos || []) {
     const blob = await (await fetch(a.dataUrl)).blob();
     await run("arquivos", "readwrite", (s) => s.put({ id: a.id, blob, nome: a.nome, tipo: a.tipo }));
+    if (blob.size <= 700 * 1024) {
+      await salvarArquivoNuvem({ id: a.id, nome: a.nome, tipo: a.tipo || "application/octet-stream", dataUrl: a.dataUrl });
+    }
   }
-  for (const n of json.notas || []) await run("notas", "readwrite", (s) => s.put(n));
+  for (const n of json.notas || []) {
+    await salvarNotaNuvem(n);
+    await run("notas", "readwrite", (s) => s.put(n));
+  }
   return (json.notas || []).length;
 }
 
@@ -159,7 +164,10 @@ export async function importarBackup(json) {
 export async function sincronizarNotasLocais() {
   const jaMigrado = localStorage.getItem("nota-certa-migrado-d1-v1") === "1";
   const locais = jaMigrado ? [] : await run("notas", "readonly", (s) => s.getAll());
+  const remotasAntes = await listarNotasNuvem();
+  const idsRemotos = new Set(remotasAntes.map((nota) => nota.id));
   for (const nota of locais || []) {
+    if (idsRemotos.has(nota.id)) continue;
     let copia = { ...nota };
     if (nota.arquivo_id) {
       const arq = await run("arquivos", "readonly", (s) => s.get(nota.arquivo_id));
@@ -184,7 +192,9 @@ const semAcentoLower = (s) =>
 
 /** Última nota do mesmo CNPJ (ou mesmo nome de fornecedor): reaproveita nome, categoria e tipo já ajustados por você. */
 export async function buscarHistorico({ cnpj, fornecedor }) {
-  const todas = await run("notas", "readonly", (s) => s.getAll());
+  let todas;
+  try { todas = await listarNotasNuvem(); }
+  catch { todas = await run("notas", "readonly", (s) => s.getAll()); }
   const recentes = (todas || []).sort((a, b) => String(b.criado_em || "").localeCompare(String(a.criado_em || "")));
   const digitos = String(cnpj || "").replace(/\D/g, "");
   const nome = semAcentoLower(fornecedor);
