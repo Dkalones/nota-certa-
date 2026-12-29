@@ -132,7 +132,7 @@ export default {
       }
       if (url.pathname === "/api/notas" && request.method === "POST") {
         const n = cleanNote(await request.json());
-        if (!n.id || !/^\d{4}-\d{2}$/.test(n.mes) || !n.data || !n.fornecedor || !n.valor_total) {
+        if (!n.id || !/^\d{4}-\d{2}$/.test(n.mes) || !n.data || !n.fornecedor || !Number.isFinite(Number(n.valor_total))) {
           return withCors(request, env, { ok: false, error: "Campos obrigatórios inválidos." }, 400);
         }
         const now = new Date().toISOString();
@@ -159,7 +159,7 @@ export default {
         const dataUrl = String(a.dataUrl || "");
         const encoded = dataUrl.split(",")[1] || "";
         if (!a.id || !/^data:[^;]+;base64,/.test(dataUrl) || encoded.length > Math.ceil(MAX_FILE_BYTES * 4 / 3) + 8) {
-          return withCors(request, env, { ok: false, error: "Arquivo inválido ou maior que 1 MiB. Para arquivos maiores será necessário usar R2." }, 413);
+          return withCors(request, env, { ok: false, error: "Arquivo inválido ou maior que 700 KiB. Para arquivos maiores será necessário usar R2." }, 413);
         }
         await env.DB.prepare("INSERT INTO arquivos (id,nome,tipo,data_url,criado_em) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET nome=excluded.nome,tipo=excluded.tipo,data_url=excluded.data_url")
           .bind(String(a.id).slice(0,100),String(a.nome || "documento").slice(0,200),String(a.tipo || "application/octet-stream").slice(0,120),dataUrl,new Date().toISOString()).run();
