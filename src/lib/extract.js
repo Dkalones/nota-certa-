@@ -1,5 +1,7 @@
 import { buscarHistorico } from "@/lib/db";
 import { cnpjValido, detectaCategoria, interpretarTexto, pontuaTexto, qualidade, tituloCase } from "@/lib/parseNota";
+import { lerNotaLocal } from "@/lib/lerNotaLocal";
+import { prepararLeitor } from "@/lib/ocrNota";
 
 // ---------------------------------------------------------------------------
 // Leitura de notas SEM IA:
@@ -199,7 +201,9 @@ function obterWorker() {
 
 /** Carrega motor + idioma em segundo plano (chame ao abrir a tela de escanear): a 1ª leitura deixa de esperar o download. */
 export function preaquecer() {
-  // A leitura agora é feita diretamente pelo Gemini no servidor.
+  if (typeof window === "undefined") return;
+  // Mantém o motor local preparado apenas como contingência se a IA ficar indisponível.
+  prepararLeitor().catch(() => {});
 }
 
 async function reconhece(canvas, psm) {
@@ -313,9 +317,22 @@ async function lerPdf(file) {
   canvas.height = vista.height;
   await pagina.render({ canvasContext: canvas.getContext("2d"), viewport: vista }).promise;
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.84));
-  const nota = await lerImagemComGemini(blob);
-  if (!nota) throw new Error("A IA não conseguiu identificar os dados deste PDF escaneado.");
-  return { nota, origem: "gemini" };
+  try {
+    const nota = await lerImagemComGemini(blob);
+    if (!nota) throw new Error("A IA não retornou dados para este PDF escaneado.");
+    return { nota, origem: "gemini" };
+  } catch (erroIA) {
+    if (!iaIndisponivel(erroIA)) throw erroIA;
+    console.warn("Gemini indisponível; usando OCR local como contingência:", erroIA);
+    try {
+      const avancada = await lerNotaLocal(blob, () => {});
+      if (avancada?.nota && qualidade(avancada.nota) >= 1) return { nota: avancada.nota, origem: "ocr" };
+    } catch (erroOCR) {
+      console.warn("OCR local do PDF não disponível:", erroOCR);
+    }
+    const r = await ocrImagem(blob);
+    return { nota: r.nota, origem: "ocr" };
+  }
 }
 
 // ---------- refinamentos depois da leitura ----------
@@ -366,6 +383,32 @@ async function refina(nota) {
   return { nota: resultado, aprendeu: false };
 }
 
+
+function iaIndisponivel(erro) {
+  // Só aciona OCR em falhas de disponibilidade/conectividade; resposta válida
+  // da IA, mesmo sem campos suficientes, não deve provocar OCR automático.
+  const mensagem = String(erro?.message || "").toLowerCase();
+  return erro?.iaIndisponivel === true || /falha na leitura por ia|serviço de leitura por ia|não conseguiu processar a foto|não foi possível concluir a leitura|failed to fetch|networkerror|load failed|timeout|timed out|429|502|503|504/.test(mensagem);
+}
+
+async function fallbackOCR(file) {
+  let avancada = null;
+  try {
+    avancada = await lerNotaLocal(file, () => {});
+  } catch (erroAvancado) {
+    console.warn("OCR avançado não disponível:", erroAvancado);
+  }
+  let nota = avancada?.nota || null;
+  if (!nota || qualidade(nota) < 3 || !nota.fornecedor || !nota.valor_total) {
+    try {
+      const alternativa = await ocrImagem(file);
+      if (alternativa?.nota && (!nota || placar(alternativa.nota) > placar(nota))) nota = alternativa.nota;
+    } catch (erroAlternativo) {
+      console.warn("OCR alternativo não disponível:", erroAlternativo);
+    }
+  }
+  return nota;
+}
 
 async function lerImagemComGemini(file) {
   let imagem = file;
@@ -419,9 +462,17 @@ export async function lerNota(file, { onEtapa } = {}) {
       origem = r.origem;
     } else if (ehImagem) {
       etapa("Enviando a foto para a leitura inteligente do Gemini…");
-      nota = await lerImagemComGemini(file);
-      if (!nota) throw new Error("A IA não conseguiu identificar os dados desta imagem.");
-      origem = "gemini";
+      try {
+        nota = await lerImagemComGemini(file);
+        if (!nota) throw new Error("A IA não retornou dados para esta imagem.");
+        origem = "gemini";
+      } catch (erroIA) {
+        if (!iaIndisponivel(erroIA)) throw erroIA;
+        console.warn("Gemini indisponível; usando OCR local como contingência:", erroIA);
+        etapa("IA indisponível. Ativando leitura OCR de emergência…");
+        nota = await fallbackOCR(file);
+        origem = nota ? "ocr" : null;
+      }
     }
   } catch (e) {
     console.warn("Leitura automática falhou:", e);
