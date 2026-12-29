@@ -56,21 +56,9 @@ export default function Escanear() {
     setStage("lendo");
 
     const tipo = (file.type === "application/pdf" || /\.pdf$/i.test(file.name || "")) ? "pdf" : "imagem";
-    let arquivoId = "";
-    try {
-      setArquivoStatus("Enviando arquivo para o banco de dados…");
-      const salvo = await salvarArquivo(file);
-      arquivoId = salvo.id;
-      setArquivo({ id: arquivoId, tipo });
-      setArquivoStatus(salvo.sincronizado
-        ? "Arquivo salvo e sincronizado com o banco de dados."
-        : "Arquivo grande demais para o banco: ficou salvo apenas neste aparelho.");
-    } catch (erroArquivo) {
-      setErro(erroArquivo?.message || "Não foi possível salvar o arquivo no banco de dados.");
-      setArquivoStatus("");
-      setStage("escolher");
-      return;
-    }
+    // A imagem fica apenas em memória durante a conferência. Nada é gravado no D1/IndexedDB nesta etapa.
+    setArquivo({ file, tipo, nome: file.name || "documento" });
+    setArquivoStatus("Documento temporário para conferência. Ele só será salvo quando você confirmar.");
 
     try {
       const { nota, origem, aprendeu } = await lerNota(file, {
@@ -118,12 +106,15 @@ export default function Escanear() {
           return;
         }
       }
+      // O anexo só é persistido depois da confirmação explícita no botão Salvar.
+      const anexo = arquivo?.file ? await salvarArquivo(arquivo.file) : null;
       const criada = await criarNota({
         ...campos,
         valor_total: Number(campos.valor_total) || 0,
         mes: data.slice(0, 7),
-        arquivo_id: arquivo?.id || "",
+        arquivo_id: anexo?.id || "",
         arquivo_tipo: arquivo?.tipo || "imagem",
+        arquivo_nome: arquivo?.nome || "",
       });
       await queryClient.invalidateQueries();
       navigate(`/notas/${criada.id}`);
@@ -237,18 +228,35 @@ export default function Escanear() {
           <div className="space-y-3">
             {arquivo && (
               <div className="rounded-2xl border border-border/70 bg-card p-3">
-                {arquivoStatus && <p className="mb-2 text-xs text-emerald-700 dark:text-emerald-400" role="status">{arquivoStatus}</p>}
-                <NotaImagem arquivoId={arquivo?.id} fileType={arquivo?.tipo} />
+                {arquivoStatus && <p className="mb-2 text-xs text-muted-foreground" role="status">{arquivoStatus}</p>}
+                <p className="mb-2 truncate text-xs font-medium text-foreground" title={arquivo.nome}>{arquivo.nome}</p>
+                <NotaImagem file={arquivo.file} arquivoId={arquivo?.id} fileType={arquivo?.tipo} />
               </div>
             )}
-            <button
-              type="button"
-              onClick={reiniciar}
-              className="inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <RotateCcw className="h-4 w-4" strokeWidth={1.75} />
-              Escanear outro documento
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => arquivoRef.current?.click()}
+                className="inline-flex items-center gap-2 text-sm text-primary underline-offset-4 hover:underline"
+              >
+                <RotateCcw className="h-4 w-4" strokeWidth={1.75} />
+                Enviar outra imagem / tentar novamente
+              </button>
+              <button
+                type="button"
+                onClick={reiniciar}
+                className="inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+              >
+                Escanear outro documento
+              </button>
+            </div>
+            <input
+              ref={arquivoRef}
+              type="file"
+              accept="image/*,application/pdf"
+              className="hidden"
+              onChange={(event) => { const f = event.target.files?.[0]; event.target.value = ""; if (f) ler(f); }}
+            />
           </div>
 
           <div className="rounded-2xl border border-border/70 bg-card p-5 shadow-[0_1px_0_hsl(var(--border)/0.5)]">
@@ -256,7 +264,7 @@ export default function Escanear() {
               <h2 className="font-display text-lg tracking-tight">Confira os dados lidos</h2>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              Ajuste o que precisar antes de adicionar à base do mês.
+              Ajuste os dados. Nada será registrado até você clicar em Salvar.
             </p>
 
             <div className="mt-5">
@@ -294,14 +302,14 @@ export default function Escanear() {
               className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition-opacity disabled:opacity-60"
             >
               {salvando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" strokeWidth={1.75} />}
-              {salvando ? "Salvando no banco de dados…" : "Adicionar à base do mês"}
+              {salvando ? "Salvando nota e anexo…" : "Salvar"}
             </button>
             {salvando && (
               <div className="mt-3 space-y-2" role="status" aria-live="polite">
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
                   <div className="h-full w-2/5 animate-pulse rounded-full bg-primary" />
                 </div>
-                <p className="text-center text-xs text-muted-foreground">Enviando os dados e aguardando a confirmação do D1. Não feche esta tela.</p>
+                <p className="text-center text-xs text-muted-foreground">Gravando a nota e seu anexo após sua confirmação. Não feche esta tela.</p>
               </div>
             )}
           </div>
