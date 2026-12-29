@@ -1,9 +1,9 @@
 const API = import.meta.env.VITE_NOTA_CERTA_API || "https://nota-certa.jaosnts637.workers.dev";
 const TOKEN_KEY = "nota-certa-session";
 
-export const obterToken = () => localStorage.getItem(TOKEN_KEY) || "";
+export const obterToken = () => sessionStorage.getItem(TOKEN_KEY) || "";
 export const temSessao = () => Boolean(obterToken());
-export const encerrarSessao = () => localStorage.removeItem(TOKEN_KEY);
+export const encerrarSessao = () => sessionStorage.removeItem(TOKEN_KEY);
 
 async function request(path, options = {}) {
   const token = obterToken();
@@ -32,7 +32,7 @@ export async function entrarNotaCerta(password) {
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok || !body.token) throw new Error(body.error || "Não foi possível entrar.");
-  localStorage.setItem(TOKEN_KEY, body.token);
+  sessionStorage.setItem(TOKEN_KEY, body.token);
   return body;
 }
 
