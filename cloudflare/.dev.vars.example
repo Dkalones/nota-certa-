@@ -1,0 +1,2 @@
+# Copie para .dev.vars localmente; nunca faça commit dos valores reais.
+API_TOKEN=coloque-um-token-aleatorio-forte-aqui
