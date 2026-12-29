@@ -27,7 +27,7 @@ Copie o `database_id` retornado para `wrangler.toml`.
 npx wrangler d1 migrations apply nota-certa --remote
 ```
 
-## 2. Configurar a leitura Gemini na Vercel\n\nNo projeto Vercel, configure `GEMINI_API_KEY` como variável de ambiente nos ambientes Preview e Production e faça um novo deploy. A chave é lida apenas por `api/ler-nota.js`; não use prefixo `VITE_` e não a coloque no código do navegador. Opcionalmente, defina `GEMINI_MODEL` para selecionar outro modelo compatível com `generateContent`.\n\n## 3. Configurar a senha compartilhada
+## 2. Configurar a leitura Gemini na Vercel\n\nNo projeto Vercel, a variável já existente `chaveapigemini` no ambiente Production (ou `GEMINI_API_KEY`, se preferir padronizar) e faça um novo deploy. A chave é lida apenas por `api/ler-nota.js`; não use prefixo `VITE_` e não a coloque no código do navegador. Opcionalmente, defina `GEMINI_MODEL` para selecionar outro modelo compatível com `generateContent`.\n\n## 3. Configurar a senha compartilhada
 
 Defina uma senha forte, conhecida apenas pela equipe, como secret do Worker:
 
