@@ -81,6 +81,14 @@ export async function excluirNota(id) {
 export async function salvarArquivo(file) {
   const id = uid();
   await run("arquivos", "readwrite", (s) => s.put({ id, blob: file, nome: file.name, tipo: file.type }));
+  // D1 guarda anexos pequenos; documentos maiores continuam preservados no aparelho.
+  if (file.size <= 700 * 1024) {
+    try {
+      await salvarArquivoNuvem({ id, nome: file.name, tipo: file.type || "application/octet-stream", dataUrl: await blobParaDataUrl(file) });
+    } catch (error) {
+      console.warn("Anexo mantido apenas neste aparelho:", error);
+    }
+  }
   return id;
 }
 
@@ -142,7 +150,8 @@ export async function importarBackup(json) {
 // Migra a base já existente do aparelho para o D1 sem apagar o IndexedDB.
 // Arquivos grandes permanecem locais; notas e seus campos são sincronizados.
 export async function sincronizarNotasLocais() {
-  const locais = await run("notas", "readonly", (s) => s.getAll());
+  const jaMigrado = localStorage.getItem("nota-certa-migrado-d1-v1") === "1";
+  const locais = jaMigrado ? [] : await run("notas", "readonly", (s) => s.getAll());
   for (const nota of locais || []) {
     let copia = { ...nota };
     if (nota.arquivo_id) {
@@ -158,6 +167,7 @@ export async function sincronizarNotasLocais() {
   }
   const remotas = await listarNotasNuvem();
   for (const nota of remotas) await run("notas", "readwrite", (s) => s.put(nota));
+  localStorage.setItem("nota-certa-migrado-d1-v1", "1");
   return { migradas: (locais || []).length, total: remotas.length };
 }
 
