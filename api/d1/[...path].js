@@ -3,7 +3,7 @@ import { respostaNaoAutorizada, sessaoValida } from "../_lib/session.js";
 export default async function handler(req, res) {
   if (!sessaoValida(req)) return respostaNaoAutorizada(res);
 
-  const base = (process.env.D1_API_URL || "").replace(/\\/+$/, "");
+  const base = (process.env.D1_API_URL || "").replace(/\/+$/, "");
   const token = process.env.D1_API_TOKEN || "";
   if (!base || !token) {
     return res.status(503).json({ error: "A conexão segura com o banco ainda não está configurada." });
