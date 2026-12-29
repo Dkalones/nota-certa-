@@ -21,7 +21,7 @@ export default async function handler(req, res) {
 
   try {
     const url = `${base}/api${path}${query.size ? `?${query.toString()}` : ""}`;
-    const headers = { Authorization: `Bearer ${token}`, accept: "application/json" };
+    const headers = { "x-api-token": token, accept: "application/json" };
     let body;
     if (req.method !== "GET" && req.method !== "HEAD") {
       headers["content-type"] = "application/json";
