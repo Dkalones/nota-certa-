@@ -9,6 +9,7 @@ import NotaRow from "@/components/NotaRow";
 import BreakdownCard from "@/components/BreakdownCard";
 import { listarNotasDoMes, somarPor } from "@/lib/db";
 import { brl, categoriaDot, categoriaLabel, currentMonthKey, monthLabel, shiftMonth, tipoLabel } from "@/lib/format";
+import { SkeletonCards } from "@/components/LoadingState";
 
 const PAGE_SIZE = 50;
 
