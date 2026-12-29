@@ -8,9 +8,9 @@ async function request(path, options = {}) {
         ...(options.headers || {}),
       },
     });
-    const body = await response.json().catch(() => ({}));
+    const body = await response.json().catch(() => null);
     if (response.status === 401) throw new Error("Sessão expirada. Entre novamente para continuar.");
-    if (!response.ok) throw new Error(body.error || `Falha ao acessar a nuvem (${response.status}).`);
+    if (!response.ok || !body) throw new Error(body?.error || `Falha ao acessar a nuvem (${response.status}).`);
     window.dispatchEvent(new CustomEvent("nota-certa:d1-status", { detail: { connected: true, checkedAt: Date.now() } }));
     return body;
   } catch (error) {
