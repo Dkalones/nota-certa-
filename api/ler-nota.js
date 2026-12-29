@@ -87,7 +87,10 @@ CONTROLE DE QUALIDADE:
 - Faça uma conferência final: fornecedor sem dígitos de CNPJ; CNPJ com 14 dígitos; total da nota coerente com o documento; itens com valores de linha.
 `;
 
-    const controller = new AbortController();\n    const timeout = setTimeout(() => controller.abort(), 25000);\n    let response;\n    try { response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25000);
+    let response;
+    try { response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
