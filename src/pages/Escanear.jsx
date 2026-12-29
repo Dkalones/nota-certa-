@@ -58,10 +58,13 @@ export default function Escanear() {
     const tipo = (file.type === "application/pdf" || /\.pdf$/i.test(file.name || "")) ? "pdf" : "imagem";
     let arquivoId = "";
     try {
+      setArquivoStatus("Enviando arquivo para o banco de dados…");
       arquivoId = await salvarArquivo(file);
       setArquivo({ id: arquivoId, tipo });
-    } catch {
-      setErro("Não conseguimos guardar o arquivo neste aparelho. Verifique o espaço disponível.");
+      setArquivoStatus("Arquivo salvo e sincronizado com o banco de dados.");
+    } catch (erroArquivo) {
+      setErro(erroArquivo?.message || "Não foi possível salvar o arquivo no banco de dados.");
+      setArquivoStatus("");
       setStage("escolher");
       return;
     }
@@ -121,14 +124,15 @@ export default function Escanear() {
       });
       await queryClient.invalidateQueries();
       navigate(`/notas/${criada.id}`);
-    } catch {
-      setErro("Não conseguimos salvar a nota. Tente novamente.");
+    } catch (erroSalvar) {
+      setErro(erroSalvar?.message || "Não conseguimos salvar a nota. Verifique a conexão com o banco e tente novamente.");
       setSalvando(false);
     }
   };
 
   const reiniciar = () => {
     setArquivo(null);
+    setArquivoStatus("");
     setDuplicada(null);
     setCampos(CAMPOS_VAZIOS);
     setErro("");
@@ -200,6 +204,7 @@ export default function Escanear() {
             onChange={(event) => { const f = event.target.files?.[0]; event.target.value = ""; ler(f); }}
           />
 
+          {arquivoStatus && <p className="mt-4 text-sm text-emerald-700 dark:text-emerald-400" role="status">{arquivoStatus}</p>}
           {erro && <p className="mt-4 text-sm text-destructive">{erro}</p>}
         </div>
       )}
@@ -228,6 +233,7 @@ export default function Escanear() {
           <div className="space-y-3">
             {arquivo && (
               <div className="rounded-2xl border border-border/70 bg-card p-3">
+                {arquivoStatus && <p className="mb-2 text-xs text-emerald-700 dark:text-emerald-400" role="status">{arquivoStatus}</p>}
                 <NotaImagem arquivoId={arquivo?.id} fileType={arquivo?.tipo} />
               </div>
             )}
@@ -284,8 +290,16 @@ export default function Escanear() {
               className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition-opacity disabled:opacity-60"
             >
               {salvando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" strokeWidth={1.75} />}
-              Adicionar à base do mês
+              {salvando ? "Salvando no banco de dados…" : "Adicionar à base do mês"}
             </button>
+            {salvando && (
+              <div className="mt-3 space-y-2" role="status" aria-live="polite">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+                  <div className="h-full w-2/5 animate-pulse rounded-full bg-primary" />
+                </div>
+                <p className="text-center text-xs text-muted-foreground">Enviando os dados e aguardando a confirmação do D1. Não feche esta tela.</p>
+              </div>
+            )}
           </div>
         </div>
       )}
