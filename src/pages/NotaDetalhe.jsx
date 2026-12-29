@@ -55,8 +55,8 @@ export default function NotaDetalhe() {
         mes: data ? data.slice(0, 7) : nota?.mes,
       });
       await queryClient.invalidateQueries();
-          } catch {
-      setErro("Não conseguimos salvar as alterações.");
+          } catch (erroSalvar) {
+      setErro(erroSalvar?.message || "Não conseguimos salvar as alterações. Verifique a conexão com o banco.");
     }
     setSalvando(false);
   };
@@ -149,12 +149,20 @@ export default function NotaDetalhe() {
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition-opacity disabled:opacity-60"
             >
               {salvando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" strokeWidth={1.75} />}
-              Salvar alterações
+              {salvando ? "Salvando no banco de dados…" : "Salvar alterações"}
             </button>
+            {salvando && (
+              <div className="mt-3 w-full space-y-2" role="status" aria-live="polite">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+                  <div className="h-full w-2/5 animate-pulse rounded-full bg-primary" />
+                </div>
+                <p className="text-center text-xs text-muted-foreground">Enviando alterações e aguardando a confirmação do D1…</p>
+              </div>
+            )}
 
             <button
               type="button"
-              onClick={() => setConfirmando(true)}
+              onClick={() => setConfirmando(true)
               className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-destructive/50 hover:text-destructive"
               title="Excluir nota"
             >
