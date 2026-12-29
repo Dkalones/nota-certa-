@@ -1,6 +1,8 @@
 // Armazenamento local no navegador (IndexedDB): notas + arquivos escaneados.
 // Nada sai do aparelho, e não existe conta nem login.
 import { listarNotasNuvem, salvarNotaNuvem, obterNotaNuvem, excluirNotaNuvem, salvarArquivoNuvem, obterArquivoNuvem } from "@/lib/cloud";
+import { ehMesmaCompra, naturezaDoTipo } from "@/lib/db-utils";
+export { ehMesmaCompra, naturezaDoTipo } from "@/lib/db-utils";
 
 const DB_NAME = "nota-certa";
 const DB_VERSION = 1;
@@ -187,23 +189,3 @@ export async function buscarHistorico({ cnpj, fornecedor }) {
   return achada ? { fornecedor: achada.fornecedor, categoria: achada.categoria, tipo: achada.tipo, cnpj: achada.cnpj } : null;
 }
 
-/** Mesma data, mesmo valor e mesmo CNPJ (ou, sem CNPJ nos dois, mesmo nome de fornecedor). Função pura, testável em Node. */
-export function ehMesmaCompra(n, { cnpj, fornecedor, data, valor_total }) {
-  if (String(n.data || "").slice(0, 10) !== String(data || "").slice(0, 10)) return false;
-  if (Math.abs((Number(n.valor_total) || 0) - Number(valor_total)) > 0.005) return false;
-  const digitos = String(cnpj || "").replace(/\D/g, "");
-  const d = String(n.cnpj || "").replace(/\D/g, "");
-  if (digitos && d) return digitos === d;
-  const nome = semAcentoLower(fornecedor);
-  return nome.length >= 3 && semAcentoLower(n.fornecedor) === nome;
-}
-
-/** Nota já lançada da mesma compra (inclui o comprovante do cartão de uma nota fiscal, e vice-versa). */
-export async function buscarDuplicada(campos) {
-  if (!campos.data || !Number(campos.valor_total)) return null;
-  const doMes = await listarNotasDoMes(String(campos.data).slice(0, 7));
-  return doMes.find((n) => ehMesmaCompra(n, campos)) || null;
-}
-
-/** "comprovante": só prova o pagamento (cartão/Pix). "documento": nota fiscal, cupom, fatura. */
-export const naturezaDoTipo = (tipo) => (tipo === "recibo" ? "comprovante" : "documento");
