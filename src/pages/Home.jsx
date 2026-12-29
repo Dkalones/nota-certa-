@@ -91,7 +91,7 @@ export default function BaseDoMes() {
         </div>
       </div>
 
-      <div className="mt-8 grid gap-3 sm:grid-cols-3">
+      {isLoading && <div className="mt-8"><SkeletonCards count={3} /></div>}\n      <div className={isLoading ? "hidden" : "mt-8 grid gap-3 sm:grid-cols-3"}>
         <div className="rounded-2xl border border-border/70 bg-card p-5 shadow-[0_1px_0_hsl(var(--border)/0.5)]">
           <p className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Total do mês</p>
           <p className="tabular mt-2 font-display text-3xl tracking-tight text-foreground">{brl(total)}</p>
