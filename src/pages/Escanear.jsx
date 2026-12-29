@@ -219,7 +219,7 @@ export default function Escanear() {
             <span aria-hidden="true">·</span>
             <span className={progresso >= 88 ? "font-medium text-primary" : ""}>Conferência</span>
           </div>
-          <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">Estamos priorizando a leitura por IA para reconhecer os dados e os itens. O OCR local só será acionado se o serviço de IA estiver indisponível.</p>
+          <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">Estamos priorizando a leitura por IA. Se algum dado importante ou os itens não forem identificados, faremos uma segunda leitura local para tentar completar o resultado.</p>
         </div>
       )}
 
